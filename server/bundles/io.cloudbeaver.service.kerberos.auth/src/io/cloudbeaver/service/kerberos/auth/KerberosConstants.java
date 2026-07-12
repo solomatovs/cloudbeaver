@@ -22,6 +22,16 @@ public interface KerberosConstants {
 
     // <credentials> property ids
     String CRED_USER = "user";
+    /** Transient credential: list of AD group SID strings from the ticket PAC (team mapping). */
+    String CRED_GROUPS = "groups";
+    /** Transient credential: account full/display name from the ticket PAC. */
+    String CRED_FULLNAME = "fullName";
+
+    /** Team metaParameter field holding the AD group SID this team maps to. */
+    String META_GROUP_SID = "kerberos.group-sid";
+
+    /** Provider configuration: "SID=role" lines mapping an AD group SID to a CloudBeaver auth role. */
+    String PARAM_ROLE_MAP = "krb-role-map";
 
     // <configuration> property ids
     String PARAM_REALM = "krb-realm";

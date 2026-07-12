@@ -137,7 +137,7 @@ public class KerberosServletHandler implements DBWServletHandler {
                 log.warn("Failed to reset session before Kerberos user switch", e);
             }
         }
-        authenticateWebSession(webSession, userName, principal);
+        authenticateWebSession(webSession, userName, principal, result.groupSids, result.fullName);
 
         // Mark this session's identity as freshly verified so the root auto-redirect does
         // not bounce it again for a short window (loop guard); after the TTL a full reload
@@ -214,7 +214,7 @@ public class KerberosServletHandler implements DBWServletHandler {
         if (!result.established) {
             return false;
         }
-        authenticateWebSession(webSession, KerberosLogin.shortName(result.principal), result.principal);
+        authenticateWebSession(webSession, KerberosLogin.shortName(result.principal), result.principal, result.groupSids, result.fullName);
         return true;
     }
 
@@ -279,7 +279,9 @@ public class KerberosServletHandler implements DBWServletHandler {
     private void authenticateWebSession(
         @NotNull WebSession webSession,
         @NotNull String userName,
-        @NotNull String principal
+        @NotNull String principal,
+        @NotNull java.util.List<String> groupSids,
+        @Nullable String fullName
     ) throws DBException {
         WebAuthProviderDescriptor authProvider =
             WebAuthProviderRegistry.getInstance().getAuthProvider(KerberosConstants.PROVIDER_ID);
@@ -292,6 +294,12 @@ public class KerberosServletHandler implements DBWServletHandler {
 
         Map<String, Object> credentials = new HashMap<>();
         credentials.put(KerberosConstants.CRED_USER, userName);
+        // Group SIDs from the ticket PAC -> team auto-assignment (SMAuthProviderAssigner).
+        credentials.put(KerberosConstants.CRED_GROUPS, groupSids);
+        // Full/display name from the PAC -> user identity (First name / display name).
+        if (fullName != null) {
+            credentials.put(KerberosConstants.CRED_FULLNAME, fullName);
+        }
         try {
             Map<String, Object> userCredentials = authProviderExternal.authExternalUser(
                 webSession.getProgressMonitor(), providerConfig, credentials);
@@ -335,11 +343,20 @@ public class KerberosServletHandler implements DBWServletHandler {
         final boolean established;
         final String principal;
         final byte[] outToken;
+        final java.util.List<String> groupSids;
+        final String fullName;
 
         AcceptResult(boolean established, String principal, byte[] outToken) {
+            this(established, principal, outToken, java.util.Collections.emptyList(), null);
+        }
+
+        AcceptResult(boolean established, String principal, byte[] outToken,
+                     java.util.List<String> groupSids, String fullName) {
             this.established = established;
             this.principal = principal;
             this.outToken = outToken;
+            this.groupSids = groupSids;
+            this.fullName = fullName;
         }
     }
 
@@ -357,11 +374,36 @@ public class KerberosServletHandler implements DBWServletHandler {
                 if (!context.isEstablished()) {
                     return new AcceptResult(false, null, outToken);
                 }
-                return new AcceptResult(true, context.getSrcName().toString(), outToken);
+                KerberosPac.PacInfo pac = extractPacInfo(context);
+                return new AcceptResult(true, context.getSrcName().toString(), outToken,
+                    pac.groupSids, pac.fullName);
             } finally {
                 context.dispose();
             }
         });
+    }
+
+    /**
+     * Extract AD group SIDs and the account full name from the ticket PAC via the JGSS
+     * authorization data. Never throws — this is best-effort; on any error returns empties.
+     */
+    @NotNull
+    private static KerberosPac.PacInfo extractPacInfo(@NotNull GSSContext context) {
+        try {
+            if (!(context instanceof com.sun.security.jgss.ExtendedGSSContext extCtx)) {
+                return KerberosPac.PacInfo.empty();
+            }
+            Object ad = extCtx.inquireSecContext(com.sun.security.jgss.InquireType.KRB5_GET_AUTHZ_DATA);
+            if (!(ad instanceof com.sun.security.jgss.AuthorizationDataEntry[] entries)) {
+                return KerberosPac.PacInfo.empty();
+            }
+            KerberosPac.PacInfo pac = KerberosPac.parse(entries);
+            log.debug("Kerberos PAC groups: " + pac.groupSids + " fullName='" + pac.fullName + "'");
+            return pac;
+        } catch (Throwable e) {
+            log.debug("Kerberos PAC extraction failed: " + e.getMessage());
+            return KerberosPac.PacInfo.empty();
+        }
     }
 
     /**

@@ -18,7 +18,9 @@ package io.cloudbeaver.service.kerberos.auth;
 
 import io.cloudbeaver.DBWUserIdentity;
 import io.cloudbeaver.DBWebException;
+import io.cloudbeaver.auth.SMAuthProviderAssigner;
 import io.cloudbeaver.auth.SMAuthProviderExternal;
+import io.cloudbeaver.auth.SMAutoAssign;
 import io.cloudbeaver.model.session.WebSession;
 import io.cloudbeaver.model.user.WebUser;
 import org.jkiss.code.NotNull;
@@ -30,8 +32,11 @@ import org.jkiss.dbeaver.model.auth.SMSession;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.security.SMAuthProviderCustomConfiguration;
 import org.jkiss.dbeaver.model.security.SMController;
+import org.jkiss.dbeaver.model.security.SMStandardMeta;
 import org.jkiss.utils.CommonUtils;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -42,9 +47,49 @@ import java.util.Map;
  * direct in-process SPNEGO. The web login is driven by KerberosServletHandler
  * (GET /sso/kerberos), which authenticates the session directly.
  */
-public class KerberosAuthProvider implements SMAuthProviderExternal<SMSession> {
+public class KerberosAuthProvider implements SMAuthProviderExternal<SMSession>, SMAuthProviderAssigner {
 
     private static final Log log = Log.getLog(KerberosAuthProvider.class);
+
+    /**
+     * Auto-assign CloudBeaver teams from the AD group SIDs carried in the ticket PAC.
+     * The SIDs are put into the credentials by KerberosServletHandler. CloudBeaver matches
+     * each SID against every team's {@code kerberos.group-sid} metaParameter and syncs the
+     * user's team set (setUserTeams replaces the previous mapped set on each login).
+     */
+    @NotNull
+    @Override
+    public SMAutoAssign detectAutoAssignments(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull SMAuthProviderCustomConfiguration providerConfig,
+        @NotNull Map<String, Object> authParameters
+    ) throws DBException {
+        SMAutoAssign autoAssign = new SMAutoAssign();
+        List<String> groupSids = new ArrayList<>();
+        Object groups = authParameters.get(KerberosConstants.CRED_GROUPS);
+        if (groups instanceof List<?> list) {
+            for (Object sid : list) {
+                if (sid != null) {
+                    String s = sid.toString();
+                    groupSids.add(s);
+                    autoAssign.addExternalTeamId(s);
+                }
+            }
+        }
+        // Derive the auth role from group membership (SID=role config, first match wins).
+        String role = KerberosSettings.resolveRoleForGroups(providerConfig, groupSids);
+        if (!CommonUtils.isEmpty(role)) {
+            autoAssign.setAuthRole(role);
+            autoAssign.setAuthRoleAssignReason("Kerberos group -> role mapping");
+        }
+        return autoAssign;
+    }
+
+    @Nullable
+    @Override
+    public String getExternalTeamIdMetadataFieldName() {
+        return KerberosConstants.META_GROUP_SID;
+    }
 
     @NotNull
     @Override
@@ -67,7 +112,15 @@ public class KerberosAuthProvider implements SMAuthProviderExternal<SMSession> {
         @NotNull Map<String, Object> authParameters
     ) throws DBException {
         String userName = extractUserName(authParameters);
-        return new DBWUserIdentity(userName, userName);
+        String fullName = CommonUtils.toString(authParameters.get(KerberosConstants.CRED_FULLNAME), null);
+        // Display name and First name come from the ticket PAC full name (if the AD account
+        // has a displayName set); otherwise fall back to the login.
+        String displayName = CommonUtils.isEmpty(fullName) ? userName : fullName;
+        Map<String, String> meta = new java.util.LinkedHashMap<>();
+        if (!CommonUtils.isEmpty(fullName)) {
+            meta.put(SMStandardMeta.META_FIRST_NAME, fullName);
+        }
+        return new DBWUserIdentity(userName, displayName, meta);
     }
 
     @Nullable

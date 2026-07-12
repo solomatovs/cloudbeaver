@@ -25,8 +25,16 @@
                               description="%krb-krb5-conf.description" required="false"/>
                     <property id="krb-debug" label="%krb-debug" type="boolean" defaultValue="false"
                               description="%krb-debug.description" required="false"/>
+                    <property id="krb-role-map" label="%krb-role-map" type="string"
+                              description="%krb-role-map.description" required="false"/>
                 </propertyGroup>
             </configuration>
+            <metaParameters type="team">
+                <propertyGroup label="%krb-team-group">
+                    <property id="kerberos.group-sid" label="%krb-group-sid" type="string"
+                              description="%krb-group-sid.description"/>
+                </propertyGroup>
+            </metaParameters>
         </authProvider>
     </extension>
 

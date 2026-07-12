@@ -111,6 +111,48 @@ public final class KerberosSettings {
         return CommonUtils.isEmpty(v) ? 30 : CommonUtils.toInt(v, 30);
     }
 
+    /**
+     * Resolve a CloudBeaver auth role from the user's AD group SIDs, using a "SID=role"
+     * mapping. Entries are separated by newline, comma or semicolon; the FIRST entry whose
+     * SID is present in the user's groups wins (list higher-privilege roles first).
+     * Source: provider config parameter {@code krb-role-map}, then env CB_KRB_ROLE_MAP.
+     * Returns null when nothing maps.
+     */
+    @Nullable
+    public static String resolveRoleForGroups(
+        @Nullable SMAuthProviderCustomConfiguration providerConfig,
+        @Nullable java.util.List<String> groupSids
+    ) {
+        if (groupSids == null || groupSids.isEmpty()) {
+            return null;
+        }
+        String map = providerConfig == null ? null
+            : CommonUtils.toString(providerConfig.getParameters().get(KerberosConstants.PARAM_ROLE_MAP), null);
+        if (CommonUtils.isEmpty(map)) {
+            map = fromEnv("cb.krb.role-map", "CB_KRB_ROLE_MAP");
+        }
+        if (CommonUtils.isEmpty(map)) {
+            return null;
+        }
+        java.util.Set<String> groups = new java.util.HashSet<>(groupSids);
+        for (String entry : map.split("[\\r\\n,;]+")) {
+            String e = entry.trim();
+            if (e.isEmpty()) {
+                continue;
+            }
+            int eq = e.indexOf('=');
+            if (eq <= 0) {
+                continue;
+            }
+            String sid = e.substring(0, eq).trim();
+            String role = e.substring(eq + 1).trim();
+            if (!role.isEmpty() && groups.contains(sid)) {
+                return role;
+            }
+        }
+        return null;
+    }
+
     @Nullable
     private static String fromConfig(String paramId) {
         try {
