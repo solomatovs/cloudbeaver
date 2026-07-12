@@ -99,6 +99,18 @@ public final class KerberosSettings {
         return CommonUtils.isEmpty(v) || CommonUtils.toBoolean(v);
     }
 
+    /**
+     * TTL (seconds) of the "identity verified" cookie set after an SSO login. Within this
+     * window a full page reload is NOT re-verified against the Kerberos ticket (loop guard);
+     * after it, a reload re-checks so a changed domain identity is picked up. Default 30s;
+     * 0 disables re-verification (authenticated Kerberos sessions are never re-challenged).
+     * Override with CB_KRB_SSO_VERIFY_TTL / system prop cb.krb.sso-verify-ttl.
+     */
+    public static int getSsoVerifyTtlSeconds() {
+        String v = fromEnv("cb.krb.sso-verify-ttl", "CB_KRB_SSO_VERIFY_TTL");
+        return CommonUtils.isEmpty(v) ? 30 : CommonUtils.toInt(v, 30);
+    }
+
     @Nullable
     private static String fromConfig(String paramId) {
         try {

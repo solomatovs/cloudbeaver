@@ -19,6 +19,7 @@ package io.cloudbeaver.service.kerberos.auth;
 import io.cloudbeaver.auth.SMAuthProviderExternal;
 import io.cloudbeaver.model.session.WebSession;
 import io.cloudbeaver.model.session.WebSessionAuthProcessor;
+import io.cloudbeaver.model.user.WebUser;
 import io.cloudbeaver.registry.WebAuthProviderDescriptor;
 import io.cloudbeaver.registry.WebAuthProviderRegistry;
 import io.cloudbeaver.server.CBApplication;
@@ -124,14 +125,66 @@ public class KerberosServletHandler implements DBWServletHandler {
         log.debug("SPNEGO authentication established for '" + principal + "'");
 
         WebSession webSession = application.getSessionManager().getWebSession(request, response, true);
+        // If the session is already logged in as a DIFFERENT user (stale session, or the
+        // browser now presents another domain identity), log it out first so we switch
+        // cleanly instead of account-linking the two identities.
+        WebUser current = webSession.getUser();
+        if (current != null && !userName.equals(current.getUserId())) {
+            log.debug("Kerberos: switching session user '" + current.getUserId() + "' -> '" + userName + "'");
+            try {
+                webSession.resetUserState();
+            } catch (DBException e) {
+                log.warn("Failed to reset session before Kerberos user switch", e);
+            }
+        }
         authenticateWebSession(webSession, userName, principal);
 
+        // Mark this session's identity as freshly verified so the root auto-redirect does
+        // not bounce it again for a short window (loop guard); after the TTL a full reload
+        // re-verifies, which is how a changed Kerberos identity gets picked up.
+        markIdentityVerified(response);
         if (result.outToken != null) {
             // mutual auth completion token
             response.setHeader("WWW-Authenticate", NEGOTIATE + " " + Base64.getEncoder().encodeToString(result.outToken));
         }
         response.sendRedirect(appRootUri());
         return true;
+    }
+
+    private static final String VERIFIED_COOKIE = "cb-krb-verified";
+
+    private static void markIdentityVerified(@NotNull HttpServletResponse response) {
+        int ttl = KerberosSettings.getSsoVerifyTtlSeconds();
+        if (ttl <= 0) {
+            return;
+        }
+        jakarta.servlet.http.Cookie cookie = new jakarta.servlet.http.Cookie(VERIFIED_COOKIE, "1");
+        cookie.setPath("/");
+        cookie.setMaxAge(ttl);
+        cookie.setHttpOnly(true);
+        response.addCookie(cookie);
+    }
+
+    private static boolean hasVerifiedCookie(@NotNull HttpServletRequest request) {
+        jakarta.servlet.http.Cookie[] cookies = request.getCookies();
+        if (cookies == null) {
+            return false;
+        }
+        for (jakarta.servlet.http.Cookie c : cookies) {
+            if (VERIFIED_COOKIE.equals(c.getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isKerberosAuthenticated(@NotNull WebSession webSession) {
+        for (io.cloudbeaver.model.session.WebAuthInfo ai : webSession.getAllAuthInfo()) {
+            if (KerberosConstants.PROVIDER_ID.equals(ai.getAuthProvider())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -204,10 +257,19 @@ public class KerberosServletHandler implements DBWServletHandler {
             || !application.getAppConfiguration().isAuthProviderEnabled(KerberosConstants.PROVIDER_ID)) {
             return false;
         }
-        // Do not redirect an already-authenticated browser (avoids a / <-> /sso loop).
         try {
             WebSession webSession = application.getSessionManager().getWebSession(request, response, false);
-            return webSession == null || webSession.getUser() == null;
+            if (webSession == null || webSession.getUser() == null) {
+                return true; // anonymous -> go to SPNEGO
+            }
+            // Authenticated. Never bounce a local (or other-provider) login to SPNEGO.
+            if (!isKerberosAuthenticated(webSession)) {
+                return false;
+            }
+            // Kerberos session: re-verify the identity on a fresh page load unless we just
+            // did so (loop guard cookie). This catches a changed domain identity / stale
+            // session; the servlet switches the user cleanly if the ticket differs.
+            return !hasVerifiedCookie(request);
         } catch (Exception e) {
             log.debug("SSO redirect: cannot read web session, treating as anonymous: " + e.getMessage());
             return true;
