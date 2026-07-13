@@ -31,7 +31,10 @@ import javax.security.auth.Subject;
 public class KerberosCredentials implements DBAAuthCredentials, DBAAuthSubjectCredentials {
 
     private String userName;
-    private String keytabPath;
+    private String userPassword;
+    // true  -> S4U constrained delegation: connect as the logged-in CloudBeaver user;
+    // false -> connect directly as the account below (no impersonation).
+    private boolean delegate = true;
 
     // Filled at connect time, never persisted
     private transient Subject authSubject;
@@ -45,13 +48,22 @@ public class KerberosCredentials implements DBAAuthCredentials, DBAAuthSubjectCr
         this.userName = userName;
     }
 
-    @Property(order = 2)
-    public String getKeytabPath() {
-        return keytabPath;
+    @Property(order = 2, password = true)
+    public String getUserPassword() {
+        return userPassword;
     }
 
-    public void setKeytabPath(String keytabPath) {
-        this.keytabPath = keytabPath;
+    public void setUserPassword(String userPassword) {
+        this.userPassword = userPassword;
+    }
+
+    @Property(order = 3)
+    public boolean isDelegate() {
+        return delegate;
+    }
+
+    public void setDelegate(boolean delegate) {
+        this.delegate = delegate;
     }
 
     @Override
@@ -65,6 +77,7 @@ public class KerberosCredentials implements DBAAuthCredentials, DBAAuthSubjectCr
 
     @Override
     public boolean isComplete() {
-        return !CommonUtils.isEmpty(userName) && !CommonUtils.isEmpty(keytabPath);
+        // Service account principal + its password.
+        return !CommonUtils.isEmpty(userName) && !CommonUtils.isEmpty(userPassword);
     }
 }

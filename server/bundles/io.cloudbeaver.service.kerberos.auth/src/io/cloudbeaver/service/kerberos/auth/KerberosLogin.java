@@ -17,9 +17,14 @@
 package io.cloudbeaver.service.kerberos.auth;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 
 import javax.security.auth.Subject;
+import javax.security.auth.callback.Callback;
+import javax.security.auth.callback.CallbackHandler;
+import javax.security.auth.callback.NameCallback;
+import javax.security.auth.callback.PasswordCallback;
 import javax.security.auth.login.AppConfigurationEntry;
 import javax.security.auth.login.Configuration;
 import javax.security.auth.login.LoginContext;
@@ -82,7 +87,54 @@ public final class KerberosLogin {
         if (Boolean.getBoolean("sun.security.krb5.debug")) {
             options.put("debug", "true");
         }
+        return doLogin(principal, options, existingSubject, null, "keytab");
+    }
 
+    /**
+     * Logs in from a principal + password (no keytab; the TGT is obtained via AS-REQ, like
+     * {@code kinit user}) and returns the authenticated Subject. Used for the delegation
+     * service account whose credentials are stored on the connection.
+     *
+     * @param principal   full principal name (user@REALM)
+     * @param password    the principal's password
+     * @param isInitiator true for a credential that initiates contexts (obtains a TGT)
+     */
+    @NotNull
+    public static Subject loginFromPassword(
+        @NotNull String principal,
+        @NotNull String password,
+        boolean isInitiator
+    ) throws DBException {
+        Map<String, String> options = new HashMap<>();
+        options.put("useKeyTab", "false");
+        options.put("principal", principal);
+        options.put("storeKey", "true");
+        options.put("doNotPrompt", "false");
+        options.put("isInitiator", String.valueOf(isInitiator));
+        options.put("refreshKrb5Config", "true");
+        if (Boolean.getBoolean("sun.security.krb5.debug")) {
+            options.put("debug", "true");
+        }
+        CallbackHandler cbh = callbacks -> {
+            for (Callback c : callbacks) {
+                if (c instanceof NameCallback nc) {
+                    nc.setName(principal);
+                } else if (c instanceof PasswordCallback pc) {
+                    pc.setPassword(password.toCharArray());
+                }
+            }
+        };
+        return doLogin(principal, options, null, cbh, "password");
+    }
+
+    @NotNull
+    private static Subject doLogin(
+        @NotNull String principal,
+        @NotNull Map<String, String> options,
+        @Nullable Subject existingSubject,
+        @Nullable CallbackHandler cbh,
+        @NotNull String mode
+    ) throws DBException {
         Configuration jaasConfig = new Configuration() {
             @Override
             public AppConfigurationEntry[] getAppConfigurationEntry(String name) {
@@ -96,11 +148,11 @@ public final class KerberosLogin {
             }
         };
         try {
-            LoginContext lc = new LoginContext("cloudbeaver-kerberos", existingSubject, null, jaasConfig);
+            LoginContext lc = new LoginContext("cloudbeaver-kerberos", existingSubject, cbh, jaasConfig);
             lc.login();
             return lc.getSubject();
         } catch (LoginException e) {
-            throw new DBException("Kerberos keytab login failed for '" + principal + "': " + e.getMessage(), e);
+            throw new DBException("Kerberos " + mode + " login failed for '" + principal + "': " + e.getMessage(), e);
         }
     }
 

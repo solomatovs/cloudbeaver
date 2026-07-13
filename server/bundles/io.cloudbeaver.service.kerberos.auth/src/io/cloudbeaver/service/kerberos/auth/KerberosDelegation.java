@@ -31,7 +31,7 @@ import java.security.PrivilegedExceptionAction;
 /**
  * Constrained delegation with protocol transition (S4U2self + S4U2proxy).
  *
- * The CloudBeaver service account (keytab) logs in as an initiator, then uses
+ * The service account (logged in by password) is the initiator, then uses
  * {@link ExtendedGSSCredential#impersonate} to obtain a credential FOR the logged-in
  * user (S4U2self). That impersonated credential is placed into a fresh Subject's private
  * credentials — pgjdbc (MakeGSS) picks a GSSCredential out of the ambient Subject and
@@ -48,20 +48,17 @@ public final class KerberosDelegation {
     }
 
     /**
-     * Builds a Subject carrying a delegated (impersonated) GSSCredential for {@code userPrincipal}.
+     * S4U on an already-authenticated service Subject (from the service account password
+     * login). Builds a fresh Subject carrying a delegated GSSCredential for {@code userPrincipal}.
      *
-     * @param servicePrincipal the CloudBeaver service SPN used as the delegating initiator
-     *                         (e.g. HTTP/cloudbeaver.loshara.com)
-     * @param serviceKeytab    keytab holding the service principal's keys
-     * @param userPrincipal    the impersonated user, full name user@REALM
+     * @param serviceSubject a logged-in initiator Subject holding the service account TGT
+     * @param userPrincipal  the impersonated user, full name user@REALM
      */
     @NotNull
     public static Subject impersonate(
-        @NotNull String servicePrincipal,
-        @NotNull String serviceKeytab,
+        @NotNull Subject serviceSubject,
         @NotNull String userPrincipal
     ) throws DBException {
-        Subject serviceSubject = KerberosLogin.loginFromKeytab(servicePrincipal, serviceKeytab, true);
         try {
             GSSCredential impersonated = Subject.doAs(serviceSubject,
                 (PrivilegedExceptionAction<GSSCredential>) () -> {
@@ -75,7 +72,9 @@ public final class KerberosDelegation {
                 });
             Subject delegated = new Subject();
             delegated.getPrivateCredentials().add(impersonated);
-            log.debug("Kerberos delegation: impersonated '" + userPrincipal + "' via '" + servicePrincipal + "'");
+            String via = serviceSubject.getPrincipals().stream().findFirst()
+                .map(java.security.Principal::getName).orElse("service account");
+            log.debug("Kerberos delegation: impersonated '" + userPrincipal + "' via '" + via + "'");
             return delegated;
         } catch (Exception e) {
             Throwable cause = e instanceof java.security.PrivilegedActionException ? e.getCause() : e;

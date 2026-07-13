@@ -72,22 +72,45 @@ public class KerberosAuthSession implements SMSession, DBACredentialsProvider {
         if (!KerberosAuthModel.ID.equals(configuration.getAuthModelId())) {
             return true;
         }
-        String accountPrincipal = KerberosSettings.getAccountPrincipal();
-        String serviceKeytab = KerberosSettings.getServiceKeytab();
-        if (CommonUtils.isEmpty(accountPrincipal) || CommonUtils.isEmpty(serviceKeytab)) {
-            throw new DBException("Kerberos delegation is not configured: set CB_KRB_ACCOUNT/CB_KRB_KEYTAB "
-                + "(or the provider configuration)");
+        // Start each connect from a clean slate so a prior attempt's delegated subject or
+        // failure marker never leaks into this one.
+        KerberosDelegationContext.clear(dataSourceContainer.getId());
+        // Delegation is opt-in per connection. When off, the auth model logs in directly as
+        // the configured account (fixed-principal); nothing to prepare here.
+        if (!CommonUtils.getBoolean(configuration.getAuthProperty(KerberosAuthModel.PROP_DELEGATE), true)) {
+            return true;
+        }
+        // Delegation config lives on the connection: the service account principal + password.
+        // The service account must be trusted for constrained delegation in AD. We log in as
+        // it (by password, no keytab) and S4U-impersonate the logged-in web user.
+        String servicePrincipal = configuration.getUserName();
+        String servicePassword = configuration.getUserPassword();
+        if (CommonUtils.isEmpty(servicePrincipal) || CommonUtils.isEmpty(servicePassword)) {
+            // Not configured for delegation on this connection — let the auth model decide
+            // (fixed-principal or a clear "not specified" error).
+            return true;
         }
         String userPrincipal = KerberosSettings.toUserPrincipal(userId);
         log.debug("Kerberos provideAuthParameters: session userId='" + userId + "' -> impersonate '"
-            + userPrincipal + "' via account '" + accountPrincipal + "' for '" + dataSourceContainer.getName() + "'");
-        Subject delegated = KerberosDelegation.impersonate(accountPrincipal, serviceKeytab, userPrincipal);
-        // Hand the delegated identity to the auth model via the connect thread — DBeaver
-        // copies the configuration between stages and drops transient runtime attributes.
-        KerberosDelegationContext.put(dataSourceContainer.getId(),
-            new KerberosDelegationContext.Delegation(delegated, userPrincipal));
-        log.debug("Kerberos: prepared delegated credentials for '" + userPrincipal
-            + "' -> connection '" + dataSourceContainer.getName() + "'");
+            + userPrincipal + "' via service account '" + servicePrincipal
+            + "' for '" + dataSourceContainer.getName() + "'");
+        // Note: WebSession.provideAuthParameters swallows DBExceptions (logs + session error,
+        // then returns true), so throwing here would be masked and the connect would fall
+        // through to a confusing downstream error. Instead we record the failure in the
+        // delegation context and let KerberosAuthModel.initAuthentication surface it clearly.
+        try {
+            Subject serviceSubject = KerberosLogin.loginFromPassword(servicePrincipal, servicePassword, true);
+            Subject delegated = KerberosDelegation.impersonate(serviceSubject, userPrincipal);
+            KerberosDelegationContext.put(dataSourceContainer.getId(),
+                new KerberosDelegationContext.Delegation(delegated, userPrincipal));
+            log.debug("Kerberos: prepared delegated credentials for '" + userPrincipal
+                + "' -> connection '" + dataSourceContainer.getName() + "'");
+        } catch (DBException e) {
+            log.debug("Kerberos delegation failed for '" + userPrincipal + "' via '" + servicePrincipal
+                + "': " + e.getMessage());
+            KerberosDelegationContext.put(dataSourceContainer.getId(),
+                KerberosDelegationContext.Delegation.failed(servicePrincipal, e.getMessage()));
+        }
         return true;
     }
 

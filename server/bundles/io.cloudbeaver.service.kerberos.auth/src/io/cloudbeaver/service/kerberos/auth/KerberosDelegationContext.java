@@ -40,12 +40,24 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class KerberosDelegationContext {
 
     public static final class Delegation {
-        public final Subject subject;
+        public final Subject subject;   // null when delegation was attempted but failed
         public final String principal;
+        public final String error;      // non-null when delegation failed (reason)
 
-        public Delegation(Subject subject, String principal) {
+        public Delegation(@NotNull Subject subject, @NotNull String principal) {
+            this(subject, principal, null);
+        }
+
+        private Delegation(@Nullable Subject subject, @NotNull String principal, @Nullable String error) {
             this.subject = subject;
             this.principal = principal;
+            this.error = error;
+        }
+
+        /** Records that delegation was requested for {@code principal} but failed. */
+        @NotNull
+        public static Delegation failed(@NotNull String principal, @NotNull String error) {
+            return new Delegation(null, principal, error);
         }
     }
 

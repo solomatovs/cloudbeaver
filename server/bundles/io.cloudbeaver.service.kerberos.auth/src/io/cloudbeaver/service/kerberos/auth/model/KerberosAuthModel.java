@@ -43,11 +43,8 @@ public class KerberosAuthModel implements DBAAuthModel<KerberosCredentials> {
 
     public static final String ID = "kerberos_gssapi";
 
-    /** Connection auth property: path to the keytab (fixed-principal mode). */
-    public static final String PROP_KEYTAB = "krb.keytab";
-
-    /** Runtime attribute carrying a delegated Subject from the web session (phase 3). */
-    public static final String ATTR_DELEGATED_SUBJECT = "kerberos.delegated-subject";
+    /** Connection auth property: whether to use S4U delegation (true) or connect as the account. */
+    public static final String PROP_DELEGATE = "krb.delegate";
 
     private static final Log log = Log.getLog(KerberosAuthModel.class);
 
@@ -65,7 +62,8 @@ public class KerberosAuthModel implements DBAAuthModel<KerberosCredentials> {
     ) {
         KerberosCredentials credentials = createCredentials();
         credentials.setUserName(configuration.getUserName());
-        credentials.setKeytabPath(configuration.getAuthProperty(PROP_KEYTAB));
+        credentials.setUserPassword(configuration.getUserPassword());
+        credentials.setDelegate(CommonUtils.getBoolean(configuration.getAuthProperty(PROP_DELEGATE), true));
         return credentials;
     }
 
@@ -76,7 +74,8 @@ public class KerberosAuthModel implements DBAAuthModel<KerberosCredentials> {
         @NotNull KerberosCredentials credentials
     ) {
         configuration.setUserName(credentials.getUserName());
-        configuration.setAuthProperty(PROP_KEYTAB, credentials.getKeytabPath());
+        configuration.setUserPassword(credentials.getUserPassword());
+        configuration.setAuthProperty(PROP_DELEGATE, String.valueOf(credentials.isDelegate()));
     }
 
     @Override
@@ -91,22 +90,36 @@ public class KerberosAuthModel implements DBAAuthModel<KerberosCredentials> {
         String principal;
         KerberosDelegationContext.Delegation delegation =
             KerberosDelegationContext.get(dataSource.getContainer().getId());
+        if (delegation != null && delegation.error != null) {
+            // Delegation was requested but S4U failed (e.g. the connection's account is not
+            // trusted for constrained delegation in AD). Surface the real reason instead of a
+            // downstream driver/SCRAM error (the exception from provideAuthParameters was
+            // swallowed by WebSession).
+            throw new DBException("Kerberos delegation failed for account '" + delegation.principal
+                + "': " + delegation.error + ". Check the account's password, and that it is trusted "
+                + "for constrained delegation (S4U2Self/S4U2Proxy) to the database SPN in AD.");
+        }
         if (delegation != null) {
-            // Delegated identity supplied by the Kerberos web session (phase 3)
+            // Delegated identity supplied by the Kerberos web session (the normal open path
+            // and Test on session-owned connections).
             subject = delegation.subject;
             principal = delegation.principal;
             log.debug("Kerberos: using DELEGATED subject for '" + principal + "'");
         } else {
-            // Fixed-principal mode: log in from the configured keytab
+            // No delegated identity — delegation is off, or this is a Test / non-Kerberos
+            // session where the logged-in identity isn't available. Log in directly as the
+            // configured account and connect as it; whatever the database returns (including a
+            // GSS/SCRAM rejection when that account has no DB access) surfaces to the user as-is.
             principal = credentials.getUserName();
             if (CommonUtils.isEmpty(principal)) {
                 throw new DBException("Kerberos principal (user name) is not specified");
             }
-            String keytab = credentials.getKeytabPath();
-            if (CommonUtils.isEmpty(keytab)) {
-                throw new DBException("Kerberos keytab path is not specified (auth property '" + PROP_KEYTAB + "')");
+            String password = credentials.getUserPassword();
+            if (CommonUtils.isEmpty(password)) {
+                throw new DBException("Kerberos password is not specified");
             }
-            subject = KerberosLogin.loginFromKeytab(principal, keytab, true);
+            log.debug("Kerberos: no delegated identity, connecting as account '" + principal + "'");
+            subject = KerberosLogin.loginFromPassword(principal, password, true);
         }
         credentials.setUserName(principal);
         credentials.setAuthSubject(subject);

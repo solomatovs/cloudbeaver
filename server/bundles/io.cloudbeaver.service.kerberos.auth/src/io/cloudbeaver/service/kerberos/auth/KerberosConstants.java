@@ -36,10 +36,6 @@ public interface KerberosConstants {
     // <configuration> property ids
     String PARAM_REALM = "krb-realm";
     String PARAM_SERVICE_PRINCIPAL = "krb-service-principal";
-    // Account principal used as the S4U delegation initiator (AS-REQ). In AD an SPN is an
-    // alias and cannot be a client name, so this must be the account UPN/sAMAccountName
-    // (e.g. cloudbeaver-svc@REALM), distinct from the acceptor SPN.
-    String PARAM_ACCOUNT_PRINCIPAL = "krb-account-principal";
     String PARAM_KEYTAB = "krb-keytab";
     String PARAM_KRB5_CONF = "krb-krb5-conf";
     String PARAM_DEBUG = "krb-debug";

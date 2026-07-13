@@ -51,20 +51,6 @@ public final class KerberosSettings {
         return all.split(",")[0].trim();
     }
 
-    /**
-     * Account principal used as the S4U delegation initiator (does the AS-REQ). In AD the
-     * acceptor SPN is only an alias and cannot be a client name, so this is the account
-     * UPN/sAMAccountName. Falls back to CB_KRB_ACCOUNT env, then to the primary SPN.
-     */
-    @Nullable
-    public static String getAccountPrincipal() {
-        String account = fromConfig(KerberosConstants.PARAM_ACCOUNT_PRINCIPAL);
-        if (CommonUtils.isEmpty(account)) {
-            account = fromEnv("cb.krb.account", "CB_KRB_ACCOUNT");
-        }
-        return CommonUtils.isEmpty(account) ? getServicePrincipal() : account;
-    }
-
     @Nullable
     public static String getServiceKeytab() {
         String keytab = fromConfig(KerberosConstants.PARAM_KEYTAB);
