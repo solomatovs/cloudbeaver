@@ -1,0 +1,5 @@
+query dmpGetUserConnectionAiSettings($dataSourceId: DataSourceIdInput!) {
+  settings: aiDataSourceSettings(dataSourceId: $dataSourceId) {
+    ...DmpConnectionInfoAiSettings
+  }
+}

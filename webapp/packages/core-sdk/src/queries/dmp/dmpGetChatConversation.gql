@@ -1,0 +1,5 @@
+query dmpGetChatConversation($conversationId: ID!) {
+  conversation: aiChatConversationInfo(conversationId: $conversationId) {
+    ...DmpAiChatConversation
+  }
+}

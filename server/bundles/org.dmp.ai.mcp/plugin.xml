@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<!-- DMP AI MCP client (port of com.dbeaver.model.ai.mcp). -->
+<plugin>
+
+    <extension point="com.dbeaver.ai.function">
+
+        <!-- categories -->
+        <category
+            id="advanced.mcp"
+            name="MCP Functions"
+            description="Functions for MCP integration"/>
+
+        <!-- functions -->
+        <function
+            id="getDatasourceInfo"
+            name="Get Datasource Info"
+            enabledByDefault="true"
+            type="INFORMATION"
+            purpose="MCP"
+            class="org.dmp.ai.mcp.tools.GetDatasourceInfoFunction"
+            categoryId="advanced.mcp"
+            description="Returns information about the current datasource: its type, version, and other relevant details.">
+        </function>
+
+        <function
+            id="executeSQL"
+            name="Execute SQL"
+            enabledByDefault="true"
+            type="INFORMATION"
+            purpose="MCP"
+            class="org.dmp.ai.mcp.tools.ExecuteSQLFunction"
+            categoryId="advanced.mcp"
+            description="Executes a provided SQL query and returns the results in CSV format.">
+            <parameter name="catalogName" required="false" type="string" description="Catalog name to execute the query in. Must be specified if the database supports multiple catalogs."/>
+            <parameter name="sqlQuery" required="true" type="string" description="The SQL query to be executed. Use fully qualified table names."/>
+            <parameter name="maxRows" required="false" type="integer" defaultValue="10" description="Maximum number of rows to return"/>
+        </function>
+    </extension>
+</plugin>

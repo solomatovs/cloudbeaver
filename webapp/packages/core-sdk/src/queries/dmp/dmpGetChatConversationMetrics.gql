@@ -1,0 +1,8 @@
+query dmpGetChatConversationMetrics($conversationId: ID!) {
+  result: aiChatConversationInfo(
+    conversationId: $conversationId
+    loadMetrics: true
+  ) {
+    ...DmpAiChatConversationMetrics
+  }
+}

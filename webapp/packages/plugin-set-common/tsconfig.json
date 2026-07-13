@@ -113,6 +113,18 @@
       "path": "../core-view"
     },
     {
+      "path": "../dmp-ai-administration"
+    },
+    {
+      "path": "../dmp-ai-assist-integrations"
+    },
+    {
+      "path": "../dmp-ai-chat"
+    },
+    {
+      "path": "../dmp-tools-and-mcp"
+    },
+    {
       "path": "../plugin-administration"
     },
     {

@@ -1,0 +1,5 @@
+mutation dmpCreateChatConversation($config: AIChatConversationInput!) {
+  conversation: aiCreateChatConversation(config: $config) {
+    ...DmpAiChatConversation
+  }
+}

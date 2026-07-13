@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+
+<!--
+  DMP AI engine bundle (faithful port of com.dbeaver.model.ai, providers openai + ollama).
+  Mirrors the in-scope extensions of the original com.dbeaver.model.ai plugin.xml with renamed
+  ids/classes. Out-of-scope providers (anthropic, azure, gemini, copilot) and MCP are excluded.
+-->
+<plugin>
+
+    <extension point="com.dbeaver.ai.engine">
+        <completionEngine id="dmp-openai"
+                          label="OpenAI"
+                          class="org.dmp.ai.engine.engine.openai.OpenAIEnginePro"
+                          properties="org.dmp.ai.engine.engine.openai.OpenAIPropertiesPro"
+                          replaces="openai"
+                          default="true"
+                          supportsFunctions="true"/>
+        <completionEngine id="dmp-ollama"
+                          label="Ollama"
+                          class="org.dmp.ai.engine.engine.ollama.OllamaCompletionEngine"
+                          properties="org.dmp.ai.engine.engine.ollama.OllamaProperties"/>
+    </extension>
+
+    <extension point="com.dbeaver.ai.assistant">
+        <assistant id="dmp-assistant" priority="10"
+            class="org.dmp.ai.engine.impl.AIAssistantProImpl"
+            sqlFormatter="org.dmp.ai.engine.impl.AdvancedSqlFormatter"/>
+    </extension>
+
+    <extension point="com.dbeaver.ai.prompt">
+        <prompt id="sql-fix" label="Fix SQL query errors" icon="icons/sql-error-fix.svg"
+            class="org.dmp.ai.engine.prompt.AIPromptFixSqlError"
+            description="Fixes errors in SQL queries by sending the query itself, the error message and environment information to AI."
+            uiFunctions="AFTER_FIRST"/>
+        <prompt id="sql-explain" label="Explain SQL queries" icon="icons/sql-explain.svg"
+            class="org.dmp.ai.engine.prompt.AIPromptExplainSqlQuery"
+            description="Explains the structure and business value of the SQL query. Describes all involved entities and their interconnections."
+            uiFunctions="AFTER_FIRST"/>
+        <prompt id="sql-plan-explain" label="Explain SQL query execution plan"
+            icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/sql/page_explain_plan.svg"
+            class="org.dmp.ai.engine.prompt.AIPromptExplainSqlExecutionPlan"
+            description="Explains the SQL query execution plan."
+            uiFunctions="AFTER_FIRST"/>
+        <prompt id="object-describe" label="Describe database objects" icon="icons/object-describe.svg"
+            class="org.dmp.ai.engine.prompt.AIPromptObjectDescribe"
+            description="Returns detailed database object description and its part in the database schema."
+            uiFunctions="AFTER_FIRST">
+            <uses function="readTableSampleRows" instructions="Use readTableSampleRows function if you need information about the actual data"/>
+        </prompt>
+        <prompt id="sql-completion" label="SQL query completion" icon="platform:/plugin/org.jkiss.dbeaver.model.ai/icons/sql-generate.svg"
+            class="org.dmp.ai.engine.prompt.AIPromptSqlCompletion"
+            description="Performs SQL query completion taking in consideration query itself, comments and surrounding queries.">
+            <uses function="getCurrentScript" instructions="Use getCurrentScript function to get the whole script text. IMPORTANT: use this function only once per session, you will get the same result"/>
+            <uses function="getScriptByName" instructions="Use getScriptByName function to get the text of specific script by its name, don't use it to get current script"/>
+        </prompt>
+        <prompt id="resolve-types" label="Smart mapping" icon="platform:/plugin/org.jkiss.dbeaver.model.ai/icons/sql-generate.svg"
+            class="org.dmp.ai.engine.prompt.dt.AIPromptResolveDataTypes"
+            description="Maps column data types from source database into target database SQL dialect. Tries to find most close analogue in the target databases.">
+            <uses function="readTableSampleRows" instructions="Use readTableSampleRows function if you need information about the actual data"/>
+        </prompt>
+    </extension>
+
+    <extension point="org.eclipse.core.runtime.preferences">
+        <initializer class="org.dmp.ai.engine.internal.AIPreferenceInitializer"/>
+    </extension>
+
+    <extension point="com.dbeaver.ai.function">
+
+        <category
+            id="create.views"
+            name="View and editor actions"
+            description="Working with views in the DBeaver"/>
+
+        <category
+            id="schema.discovery"
+            name="Database schema discovery"
+            description="Functions for database schema discovery"/>
+
+        <!-- listCatalogs is MCP-only functions. We provide catalogs right in the DB snapshot in system message -->
+        <function
+            id="listCatalogNames"
+            name="List catalog names"
+            enabledByDefault="true"
+            type="INFORMATION"
+            purpose="MCP"
+            system="true"
+            class="org.dmp.ai.engine.functions.ListCatalogNamesFunction"
+            categoryId="schema.discovery"
+            description="Lists catalogs/databases available in the current datasource. 'Catalog' is the same as 'database' in many database servers."
+            userDescription="Lists catalog/database names available in the current datasource">
+        </function>
+
+        <function
+            id="listSchemaNames"
+            name="List schema names"
+            enabledByDefault="true"
+            type="INFORMATION"
+            purpose="ALL"
+            system="true"
+            class="org.dmp.ai.engine.functions.ListSchemaNamesFunction"
+            categoryId="schema.discovery"
+            description="Lists schemas available in the current datasource or catalog/database.">
+            <parameter name="catalogName" required="false" type="string" description="Name of catalog/database containing schemas. Leave empty if catalog is not known or not supported by server."/>
+        </function>
+
+        <function
+            id="listTableNames"
+            name="List table names"
+            enabledByDefault="true"
+            type="INFORMATION"
+            purpose="ALL"
+            system="true"
+            class="org.dmp.ai.engine.functions.ListTableNamesFunction"
+            categoryId="schema.discovery"
+            description="Returns a list of tables available in the current datasource. Call it also to verify whether a table exists.">
+            <parameter name="catalogName" required="false" type="string" description="Catalog or database name. Leave empty if catalog is not known."/>
+            <parameter name="schemaName" required="false" type="string" description="Schema name. Short name without preceding catalog name. Leave empty if schema is not known."/>
+        </function>
+
+        <function
+            id="getTableDetails"
+            name="Get table details"
+            enabledByDefault="true"
+            type="INFORMATION"
+            purpose="ALL"
+            system="true"
+            class="org.dmp.ai.engine.functions.GetTableDetailsFunction"
+            categoryId="schema.discovery"
+            description="Returns detailed information (columns, constraints, etc) about a specific tables as a DDL. Pass all needed tables in tableNames, do not call it separately for each table. Additional ddl parameters are disabled by default as they may slow down DDL extraction. To ensure that a certain tables exist call tool 'db_listTableNames'.">
+            <parameter name="tableNames" required="true" type="string" description="Comma-separated list of fully qualified table names (with preceding catalog or/and schema names)"/>
+            <parameter name="ddlConstraints" required="false" type="boolean" description="Adds constrains (primary keys, foreign keys) in the DDL. Default: false."/>
+            <parameter name="ddlIndexes" required="false" type="boolean" description="Adds indexes and other storage information in the DDL. Default: false."/>
+            <parameter name="ddlComments" required="false" type="boolean" description="Adds table and column comments in the DDL. Default: false."/>
+            <parameter name="ddlReferences" required="false" type="boolean" description="Adds foreign keys from other referencing tables in the DDL. Default: false."/>
+        </function>
+
+        <!-- categories -->
+        <category
+            id="advanced.metadata.read"
+            name="Data read"
+            description="Reads data needed for AI assistant"/>
+
+        <!-- functions -->
+        <function
+            id="readTableSampleRows"
+            enabledByDefault="true"
+            name="Read table sample rows"
+            type="INFORMATION"
+            class="org.dmp.ai.engine.functions.AIFunctionReadTableSampleRows"
+            categoryId="advanced.metadata.read"
+            defaultAllowMode="ASK"
+            description="Returns first rowCount rows of table in SQL INSERT format. Can be used to determine columns data format or for table description, but do not call it just to determine table structure, use getTableDetails instead."
+            userDescription="Returns first rows of table in SQL INSERT format. Can be used to determine columns data format or for table description.">
+            <parameter name="table" required="true" type="string" description="Fully qualified table name (with preceding catalog or/and schema names)"/>
+            <parameter name="rowCount" type="integer" description="Number of rows. 5 by default"/>
+        </function>
+    </extension>
+
+</plugin>

@@ -1,0 +1,10 @@
+fragment DmpAIToolInfo on AIToolInfo {
+  id
+  name
+  description
+  enabled
+  enabledByDefault
+  type
+  categoryId
+  categoryName
+}

@@ -1,0 +1,5 @@
+query dmpGetChatConversations($dataSourceId: DataSourceIdInput) {
+  conversations: aiListChatConversations(dataSourceId: $dataSourceId) {
+    ...DmpAiChatConversation
+  }
+}

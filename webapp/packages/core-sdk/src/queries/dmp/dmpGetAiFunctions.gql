@@ -1,0 +1,9 @@
+query dmpGetAiFunctions {
+  functions: aiListFunctions {
+    id
+    name
+    description
+    icon
+    system
+  }
+}

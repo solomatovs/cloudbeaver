@@ -1,0 +1,11 @@
+/*
+ * CloudBeaver - Cloud Database Manager
+ * Copyright (C) 2020-2025 DBeaver Corp and others
+ *
+ * Licensed under the Apache License, Version 2.0.
+ */
+.sendMessageForm {
+  composes: theme-border-color-background from global;
+  border-top: 1px solid;
+  padding: 8px;
+}

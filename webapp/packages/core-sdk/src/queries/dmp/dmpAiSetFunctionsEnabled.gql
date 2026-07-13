@@ -1,0 +1,8 @@
+mutation dmpAiSetFunctionsEnabled($enabled: Boolean!) {
+  result: aiSetFunctionsEnabled(enabled: $enabled) {
+    functionsEnabled
+    servers {
+      ...DmpAIToolboxInfo
+    }
+  }
+}

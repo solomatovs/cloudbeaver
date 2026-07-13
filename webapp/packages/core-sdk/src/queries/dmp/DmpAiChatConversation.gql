@@ -1,0 +1,15 @@
+fragment DmpAiChatConversation on AIChatConversationInfo {
+  id
+  caption
+  time
+  dataSourceId {
+    projectId
+    connectionId
+  }
+  settings {
+    metaTransferConfirmed
+    customObjectIds
+  }
+  waitingForResponse
+  systemMessageType
+}

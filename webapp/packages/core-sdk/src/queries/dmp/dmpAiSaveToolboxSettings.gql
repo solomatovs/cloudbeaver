@@ -1,0 +1,5 @@
+mutation dmpAiSaveToolboxSettings($mcpSettings: AIToolboxSettingsInput!) {
+  result: aiSaveToolboxSettings(server: $mcpSettings) {
+    ...DmpAIToolboxInfo
+  }
+}

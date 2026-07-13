@@ -1,0 +1,10 @@
+mutation dmpAsyncAiPerformQueryCompletion($projectId: ID, $connectionId: ID!, $contextId: ID!, $request: String!) {
+  taskInfo: asyncAiPerformQueryCompletion(
+    projectId: $projectId
+    connectionId: $connectionId
+    contextId: $contextId
+    request: $request
+  ) {
+    ...AsyncTaskInfo
+  }
+}

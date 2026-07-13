@@ -1,0 +1,7 @@
+query dmpGetAiSettings {
+  settings: aiSettings {
+    activeEngine
+    ragEnabled
+    language
+  }
+}

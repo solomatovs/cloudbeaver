@@ -1,0 +1,19 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: DMP AI - Web service (port of io.cloudbeaver.service.ai)
+Bundle-Vendor: DMP
+Bundle-SymbolicName: org.dmp.service.ai;singleton:=true
+Bundle-Version: 1.0.0.qualifier
+Bundle-Release-Date: 20260713
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-ActivationPolicy: lazy
+Require-Bundle: org.jkiss.dbeaver.model;visibility:=reexport,
+ org.jkiss.dbeaver.model.ai,
+ org.dmp.ai.engine,
+ org.dmp.ai.rag,
+ io.cloudbeaver.model,
+ io.cloudbeaver.server,
+ io.cloudbeaver.server.ce,
+ jakarta.servlet-api
+Export-Package: org.dmp.service.ai
+Automatic-Module-Name: org.dmp.service.ai

@@ -1,0 +1,3 @@
+mutation dmpDeleteChatConversation($conversationId: ID!) {
+  result: aiDeleteChatConversation(conversationId: $conversationId)
+}

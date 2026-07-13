@@ -1,0 +1,9 @@
+mutation dmpSendConversationSystemMessage($conversationId: ID!, $type: String!, $parameters: Object) {
+  result: aiSendSystemChatMessage(
+    conversationId: $conversationId
+    type: $type
+    parameters: $parameters
+  ) {
+    ...DmpAiSendChatMessageInfo
+  }
+}

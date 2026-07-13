@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<!--
+  DMP AI web service (port of io.cloudbeaver.service.ai).
+  MCP-only extensions dropped; classes renamed to org.dmp.service.ai.
+-->
+<plugin>
+    <extension point="io.cloudbeaver.service">
+        <service id="ai" label="AI Service" description="AI service"
+                 class="org.dmp.service.ai.gql.WebServiceBindingAI"/>
+        <service id="ai.configurator" label="AI Configurator" description="AI configurator"
+                 class="org.dmp.service.ai.gql.WebServiceAIConfigurator">
+        </service>
+    </extension>
+    <extension point="io.cloudbeaver.feature">
+        <feature id="ai" label="AI Integration" description="Enables AI-powered features throughout the application, including AI Chat, database object descriptions, intelligent SQL query optimization, and error correction."/>
+    </extension>
+
+    <extension point="io.cloudbeaver.object.feature.provider">
+        <featureProvider id="AIFeatureProvider" class="org.dmp.service.ai.WebAIFeatureProvider"/>
+    </extension>
+
+    <extension point="org.jkiss.dbeaver.ws.event">
+        <clientEvent id="cb_client_ai_function_call_confirmation"
+            class="org.dmp.service.ai.model.events.WSAiFunctionCallConfirmationClientEvent"
+            handler="org.dmp.service.ai.model.events.WSAiFunctionCallConfirmationHandler"/>
+    </extension>
+
+    <extension point="com.dbeaver.ai.function">
+        <function
+            id="openTableDataEditor"
+            enabledByDefault="true"
+            name="Open database table data editor"
+            type="ACTION"
+            description="Opens the Data Editor for a specific database table by name"
+            categoryId="create.views">
+            <parameter name="objectName" type="string" required="true" description="Fully qualified table name" targetSuffix="nodePath" transformer="org.dmp.service.ai.model.functions.WebAIParamTransformerObjectNameToNodePath"/>
+        </function>
+    </extension>
+
+    <extension point="com.dbeaver.ai.function">
+        <function
+            id="openSQLEditor"
+            enabledByDefault="true"
+            name="Open SQL Editor"
+            type="ACTION"
+            description="Opens SQL editor"
+            categoryId="create.views">
+            <parameter name="sqlText" type="string" description="SQL code to pre-populate in the editor"/>
+        </function>
+    </extension>
+</plugin>

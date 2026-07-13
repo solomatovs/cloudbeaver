@@ -31,6 +31,14 @@
         <module>io.cloudbeaver.service.ldap.auth</module>
         <module>io.cloudbeaver.service.kerberos.auth</module>
 
+        <module>org.dmp.bundle.jackson</module>
+        <module>org.dmp.bundle.reactor</module>
+        <module>org.dmp.bundle.mcp</module>
+        <module>org.dmp.ai.rag</module>
+        <module>org.dmp.ai.mcp</module>
+        <module>org.dmp.ai.engine</module>
+        <module>org.dmp.service.ai</module>
+
         <module>io.cloudbeaver.resources.drivers.base</module>
 
         <module>io.cloudbeaver.product.ce</module>

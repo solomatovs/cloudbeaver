@@ -1,0 +1,5 @@
+mutation dmpDeleteMcpServerSettings($mcpIds: [ID!]!) {
+  result: aiDeleteToolbox(toolboxIds: $mcpIds) {
+    ...DmpAIToolboxInfo
+  }
+}

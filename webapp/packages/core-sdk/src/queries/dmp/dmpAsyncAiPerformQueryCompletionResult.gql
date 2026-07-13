@@ -1,0 +1,3 @@
+mutation dmpAsyncAiPerformQueryCompletionResult($taskId: ID!) {
+  result: asyncAiPerformQueryCompletionResult(taskId: $taskId)
+}

@@ -1,0 +1,6 @@
+query dmpGetEngines {
+  engines: aiListEngines {
+    id
+    name
+  }
+}

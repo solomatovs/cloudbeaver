@@ -1,0 +1,23 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: org.jkiss.bundle.mcp
+Bundle-Vendor: DBeaver Corp
+Bundle-SymbolicName: org.dmp.bundle.mcp;singleton:=true
+Bundle-Version: 1.0.2.qualifier
+Bundle-ClassPath: lib/mcp-core-1.0.0.jar,lib/itu-1.14.0.jar,lib/json-sch
+ ema-validator-2.0.0.jar,lib/mcp-json-jackson2-1.0.0.jar
+Require-Bundle: org.dmp.bundle.jackson;visibility:=reexport,org.dmp.bund
+ le.reactor;visibility:=reexport
+Import-Package: org.slf4j,jakarta.servlet,jakarta.servlet.http
+Export-Package: io.modelcontextprotocol.common,io.modelcontextprotocol.j
+ son,io.modelcontextprotocol.json.jackson2,io.modelcontextprotocol.serve
+ r,io.modelcontextprotocol.server.transport,io.modelcontextprotocol.spec
+ ,io.modelcontextprotocol.util,io.modelcontextprotocol.client,io.modelco
+ ntextprotocol.client.transport,io.modelcontextprotocol.client.transport
+ .customizer
+Created-By: Maven Archiver 3.6.6
+Java-Version: 17
+Build-Jdk-Spec: 21
+Bundle-ActivationPolicy: lazy
+Eclipse-BundleShape: dir
+Require-Capability: osgi.ee;filter:="(&(osgi.ee=JavaSE)(version=17))"

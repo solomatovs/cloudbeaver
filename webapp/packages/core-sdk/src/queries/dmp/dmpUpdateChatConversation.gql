@@ -1,0 +1,11 @@
+mutation dmpUpdateChatConversation($conversationId: ID!, $config: AIChatConversationInput!) {
+  conversation: aiUpdateChatConversation(
+    conversationId: $conversationId
+    config: $config
+  ) {
+    ...DmpAiChatConversation
+    settings {
+      scope
+    }
+  }
+}

@@ -1,0 +1,5 @@
+mutation dmpSendConversationMessage($conversationId: ID!, $prompt: String!) {
+  message: aiSendChatMessage(conversationId: $conversationId, prompt: $prompt) {
+    ...DmpAiSendChatMessageInfo
+  }
+}

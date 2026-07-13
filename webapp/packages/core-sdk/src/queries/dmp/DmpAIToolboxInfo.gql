@@ -1,0 +1,13 @@
+fragment DmpAIToolboxInfo on AIToolboxInfo {
+  id
+  name
+  description
+  internal
+  enabled
+  status
+  statusMessage
+  configuration
+  tools {
+    ...DmpAIToolInfo
+  }
+}

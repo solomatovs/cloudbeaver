@@ -1,0 +1,19 @@
+fragment DmpAiSendChatMessageInfo on AISendChatMessageInfo {
+  conversation {
+    id
+    dataSourceId {
+      projectId
+      connectionId
+    }
+    caption
+    time
+    waitingForResponse
+    systemMessageType
+  }
+  userMessage {
+    ...DmpAiChatMessage
+  }
+  assistantMessage {
+    ...DmpAiChatMessage
+  }
+}

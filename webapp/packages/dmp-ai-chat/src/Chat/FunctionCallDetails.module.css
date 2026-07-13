@@ -1,0 +1,22 @@
+/*
+ * CloudBeaver - Cloud Database Manager
+ * Copyright (C) 2020-2025 DBeaver Corp and others
+ *
+ * Licensed under the Apache License, Version 2.0.
+ */
+.functionName {
+  composes: theme-typography--body2 from global;
+}
+
+.parameter {
+  composes: theme-typography--body2 from global;
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  composes: theme-typography--caption theme-text-text-hint-on-light from global;
+}
+
+.code {
+  font-family: var(--theme-font-family-mono);
+}

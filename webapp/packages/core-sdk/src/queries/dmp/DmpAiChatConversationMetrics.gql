@@ -1,0 +1,7 @@
+fragment DmpAiChatConversationMetrics on AIChatConversationInfo {
+  id
+  metrics {
+    totalInputTokens
+    totalOutputTokens
+  }
+}

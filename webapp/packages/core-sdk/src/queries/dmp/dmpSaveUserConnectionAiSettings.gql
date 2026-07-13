@@ -1,0 +1,8 @@
+mutation dmpSaveUserConnectionAiSettings($dataSourceId: DataSourceIdInput!, $settings: AIDataSourceSettingsInput!) {
+  settings: aiSaveDataSourceSettings(
+    dataSourceId: $dataSourceId
+    settings: $settings
+  ) {
+    ...DmpConnectionInfoAiSettings
+  }
+}

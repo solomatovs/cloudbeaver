@@ -1,0 +1,330 @@
+# AI admin queries
+enum AIMessageType {
+    SYSTEM,
+    USER,
+    ASSISTANT,
+    ERROR,
+    WARNING,
+    CONFIRMATION,
+    ATTACHMENT,
+    FUNCTION
+}
+
+"""
+Scope of the AI chat conversation.
+Can be a database connection, a current database, a current schema or a custom scope.
+"""
+enum AIDatabaseScope @since(version: "25.1.1") {
+    CURRENT_SCHEMA
+    CURRENT_DATABASE
+    CURRENT_DATASOURCE
+    CUSTOM
+}
+
+enum AISystemMessageType {
+    "Explains the error message that was received during the query execution."
+    ERROR @since(version: "25.1.3")
+    "Describes a database object by its ID."
+    DESCRIBE @since(version: "25.1.3")
+    "Explains the SQL query"
+    EXPLAIN_QUERY @since(version: "25.1.5")
+    "Explains the SQL execution plan"
+    EXPLAIN_EXECUTION_PLAN @since(version: "26.0.5")
+}
+
+enum AIFunctionType {
+    INFORMATION,
+    ACTION
+}
+
+enum AIToolboxStatus @since(version: "26.0.4") {
+    AVAILABLE,
+    DISABLED,
+    ERROR
+}
+
+type AISettingsInfo @since(version: "23.2.2") {
+    activeEngine: ID!
+    ragEnabled: Boolean!
+    "Language that is used as a default for AI responses"
+    language: String
+}
+
+type AIEngineInfo @since(version: "23.2.2") {
+    "Unique identifier of the AI engine."
+    id: ID!
+    "Name of the AI engine."
+    name: String!
+}
+
+type AIChatConversationInfo @since(version: "25.1.1") {
+    dataSourceId: DataSourceId
+    id: ID!
+    caption: String!
+    "Last message creation time."
+    time: DateTime!
+    messages: [AIMessage!]!
+    settings: AIChatConversationSettings
+    waitingForResponse: Boolean! @since(version: "25.1.5")
+    "Type of system message which initiated conversation."
+    systemMessageType: String @since(version: "25.3.2")
+    metrics: AIChatConversationMetrics @since(version: "25.3.5")
+}
+
+type AIChatConversationMetrics @since(version: "25.3.5") {
+    totalInputTokens: Int!
+    totalOutputTokens: Int!
+}
+
+type AIChatConversationSettings {
+    metaTransferConfirmed: Boolean!
+    scope: AIDatabaseScope
+    "If the scope is set to CUSTOM, this field is required."
+    customObjectIds: [ID!]
+}
+
+type AIMessage {
+    conversationId: ID!
+    id: ID!
+    role: AIMessageType!
+    content: String!
+    displayMessage: String!
+    time: DateTime!
+    "Present only with CONFIRMATION role"
+    functionConfirmation: AIFunctionConfirmation
+    "Present only with FUNCTION role"
+    functionCall: AIFunctionCall
+    "Present only with FUNCTION role"
+    functionResult: AIFunctionResult
+}
+
+type AISendChatMessageInfo @since(version: "25.1.1") {
+    conversation: AIChatConversationInfo!
+    userMessage: AIMessage!
+    "Message that would be received via websockets."
+    assistantMessage: AIMessage!
+}
+
+type AIDataSourceSettingsInfo @since(version: "25.3.3") {
+    "Indicates whether MCP integration is enabled for the current data source."
+    mcpEnabled: Boolean!
+    "MCP endpoint URL for the current data source."
+    mcpEndpoint: String
+    "Indicates whether user confirmed meta transfer to AI for the current data source."
+    metaTransferConfirmed: Boolean!
+    "Default scope for AI operations in this data source."
+    scope: AIDatabaseScope
+    "If the scope is set to CUSTOM, this field is required."
+    customObjectIds: [ID!]
+}
+
+type DataSourceId @since(version: "25.1.1") {
+    projectId: ID!
+    connectionId: ID!
+}
+
+type AIFunction @since(version: "26.0.4") {
+    "Unique identifier of the function (combines toolbox ID and function ID)"
+    id: ID!
+    "Human-readable name of the function"
+    name: String!
+    "Detailed description of what the function does"
+    description: String
+    "URL or path to the function icon"
+    icon: String
+    "Indicates whether the function is a system function (can be auto-confirmed when required)"
+    system: Boolean!
+}
+
+type AIFunctionCall @since(version: "26.0.3") {
+    id: ID!
+    functionName: String!
+    arguments: Object
+    hint: String
+}
+
+type AIFunctionConfirmation @since(version: "26.0.3") {
+    functionCalls: [AIFunctionCall!]!
+}
+
+type AIFunctionResult @since(version: "26.0.3") {
+    type: AIFunctionType!
+    value: Object!
+}
+
+type AIToolsSettingsInfo @since(version: "26.0.4") {
+    servers: [AIToolboxInfo!]!
+    functionsEnabled: Boolean! @since(version: "26.0.5")
+}
+
+type AIToolboxInfo @since(version: "26.0.4") {
+    id: ID!
+    name: String!
+    description: String
+    internal: Boolean!
+    enabled: Boolean!
+    configuration: Object
+    status: AIToolboxStatus!
+    statusMessage: String
+    tools: [AIToolInfo!]!
+}
+
+type AIToolInfo @since(version: "26.0.4") {
+    id: ID!
+    name: String!
+    type: AIFunctionType!
+    description: String
+    categoryId: ID
+    categoryName: String
+    enabled: Boolean!
+    enabledByDefault: Boolean!
+}
+
+input AISettingsConfig @since(version: "23.2.2") {
+    activeEngine: ID!
+    ragEnabled: Boolean
+    "Language to be used as a default for AI responses"
+    language: String
+}
+
+input AIEngineConfig @since(version: "23.2.2") {
+    properties: Object
+}
+
+input AIDatabaseScopeInput {
+    id: AIDatabaseScope!
+    "If custom scope is selected, this field is required."
+    customScopes: [ID!]
+}
+
+input DataSourceIdInput @since(version: "25.1.1") {
+    projectId: ID!
+    connectionId: ID!
+}
+
+input AIChatConversationInput {
+    dataSourceId: DataSourceIdInput
+    caption: String
+    """
+    ID of the prompt generator to use for this conversation.
+    Possible values:
+    - sql - SQL prompt generator
+    - sql-fix - SQL query fixer prompt generator
+    - sql-explain - explain the SQL query prompt generator
+    - sql-completion - SQL query completion prompt generator
+    - object-describe - database object describer prompt generator
+    - resolve-types - resolve types in the SQL query prompt generator
+    """
+    promptGeneratorId: ID
+    settings: AIChatConversationSettingsInput
+}
+
+input AIChatConversationSettingsInput {
+    metaTransferConfirmed: Boolean
+    scope: AIDatabaseScope
+    customObjectIds: [ID!]
+}
+
+input AIDataSourceSettingsInput @since(version: "25.3.3") {
+    "Flag indicating whether MCP integration is enabled for the current data source."
+    mcpEnabled: Boolean
+    "Flag indicating whether user confirmed meta transfer to AI."
+    metaTransferConfirmed: Boolean
+    "Default scope for AI operations in this data source."
+    scope: AIDatabaseScope
+    "If custom scope is selected, this field is required."
+    customObjectIds: [ID!]
+}
+
+input AIToolSettingsInput @since(version: "26.0.4") {
+    id: ID!
+    enabled: Boolean
+}
+
+input AIToolboxSettingsInput @since(version: "26.0.4") {
+    id: ID!
+    enabled: Boolean
+    "MCP server configuration. Internal toolbox ignores this field."
+    configuration: Object
+    tools: [AIToolSettingsInput!]
+}
+
+extend type Query @since(version: "23.2.2") {
+    "Returns the list of available AI engines."
+    aiListEngines: [AIEngineInfo!]
+    "Return the list of available AI functions."
+    aiListFunctions: [AIFunction!] @since(version: "26.0.4")
+    "Returns the global AI settings."
+    aiSettings: AISettingsInfo!
+    "Returns the properties of the specified AI engine for displaying it in the UI. In case settings are passed, fills it with defaults and returns back."
+    aiListEngineProperties(engineId : ID!, settings : AIEngineConfig): [ObjectPropertyInfo!]!
+
+    "Returns AI chat conversation info for the specified conversation ID."
+    aiChatConversationInfo(conversationId: ID!, loadMetrics: Boolean): AIChatConversationInfo! @since(version: "25.1.1")
+    "Returns list of AI chat conversations for the specified connection."
+    aiListChatConversations(dataSourceId: DataSourceIdInput): [AIChatConversationInfo!]! @since(version: "25.1.1")
+
+    "Returns AI settings for the specified connection."
+    aiDataSourceSettings(dataSourceId: DataSourceIdInput!): AIDataSourceSettingsInfo! @since(version: "25.3.3")
+
+    "Returns available AI tool servers and their tools for administration."
+    aiToolsSettings: AIToolsSettingsInfo! @since(version: "26.0.4")
+}
+
+extend type Mutation @since(version: "23.2.2") {
+    "Saves the global AI settings (active AI engine)."
+    aiSaveSettings(settings: AISettingsConfig!): AISettingsInfo!
+    "Saves the configuration of the specified AI engine."
+    aiSaveEngineConfiguration(engineId : ID!, settings : AIEngineConfig!): Boolean!
+    "Creates an anync task to perform AI query completion."
+    asyncAiPerformQueryCompletion(projectId: ID, connectionId: ID!, contextId: ID!, request: String!): AsyncTaskInfo!
+    "Retrieves the result of an async AI query completion task."
+    asyncAiPerformQueryCompletionResult(taskId: ID!): String
+
+    """
+    Creates a new AI chat conversation.
+    Conversation is created in the context of a project and connection.
+    If the connection and project are not specified, the conversation will be created without a context.
+    """
+    aiCreateChatConversation(config: AIChatConversationInput!): AIChatConversationInfo! @since(version: "25.1.1")
+
+    "Updates the caption of the AI chat conversation"
+    aiUpdateChatConversation(conversationId: ID!, config: AIChatConversationInput!): AIChatConversationInfo! @since(version: "25.1.1")
+
+    "Deletes the specified AI chat conversation"
+    aiDeleteChatConversation(conversationId: ID!): Boolean! @since(version: "25.1.1")
+
+    "Sends a chat message to the AI chat conversation and returns a message ID from response. The response will be received partially via websockets."
+    aiSendChatMessage(conversationId: ID!, prompt: String!): AISendChatMessageInfo! @since(version: "25.1.1")
+
+    """
+    Sends a system chat message related to a message type to the AI chat conversation and returns a message ID from response.
+    The response will be received partially via websockets.
+    Unlike `aiSendChatMessage`, this method is used to send system messages that are not user-generated.
+    The `type` parameter specifies the type of the system message, such as "ERROR" or "DESCRIBE".
+    The `parameters` parameter is an object that contains additional parameters for the system message.
+    Examples:
+    - if the type is "DESCRIBE", the parameters must include an the node path of the object to describe (`nodePath` parameter).
+    - if the type is "ERROR", the parameters must include the error message (`errorMessage` parameter) and SQL query (`query` parameter) that was not executed successfully.
+    - if the type is "EXPLAIN_QUERY", must include the SQL query (`query` parameter)
+    - if the type is "EXPLAIN_EXECUTION_PLAN", it must include the:
+        - SQL query (`query` parameter)
+        - Optional: execution plan configuration (`executionPlanConfiguration` parameter)
+    """
+    aiSendSystemChatMessage(conversationId: ID!, type: String!, parameters: Object): AISendChatMessageInfo! @since(version: "25.1.3")
+
+    "Clears the chat messages in the AI chat conversation. The messages will be removed from the conversation."
+    aiClearLastChatMessages(conversationId: ID!, messageId: ID!): Boolean! @since(version: "25.1.1")
+
+    "Saves AI settings (e.g. supporting MCP) for the specified connection."
+    aiSaveDataSourceSettings(dataSourceId: DataSourceIdInput!, settings: AIDataSourceSettingsInput!): AIDataSourceSettingsInfo! @since(version: "25.3.3")
+
+    "Saves MCP server configuration and tool enablement."
+    aiSaveToolboxSettings(server: AIToolboxSettingsInput!): AIToolboxInfo! @since(version: "26.0.4")
+
+    "Deletes MCP server configurations."
+    aiDeleteToolbox(toolboxIds: [ID!]!): [AIToolboxInfo!]! @since(version: "26.0.4")
+
+    "Enables or disables all AI tools globally."
+    aiSetFunctionsEnabled(enabled: Boolean!): AIToolsSettingsInfo! @since(version: "26.0.5")
+}

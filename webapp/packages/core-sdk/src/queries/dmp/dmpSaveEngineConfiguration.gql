@@ -1,0 +1,3 @@
+mutation dmpSaveEngineConfiguration($engineId: ID!, $settings: AIEngineConfig!) {
+  result: aiSaveEngineConfiguration(engineId: $engineId, settings: $settings)
+}

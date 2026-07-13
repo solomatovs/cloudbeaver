@@ -1,0 +1,7 @@
+mutation dmpSaveAiSettings($settings: AISettingsConfig!) {
+  result: aiSaveSettings(settings: $settings) {
+    activeEngine
+    ragEnabled
+    language
+  }
+}

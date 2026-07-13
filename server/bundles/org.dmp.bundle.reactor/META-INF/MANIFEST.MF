@@ -1,0 +1,18 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: org.jkiss.bundle.reactor
+Bundle-Vendor: DBeaver Corp
+Bundle-SymbolicName: org.dmp.bundle.reactor;singleton:=true
+Bundle-Version: 1.0.0.qualifier
+Bundle-ClassPath: lib/reactor-core-3.7.11.jar,lib/reactive-streams-1.0.4
+ .jar
+Export-Package: org.reactivestreams,reactor.adapter,reactor.core,reactor
+ .core.observability,reactor.core.publisher,reactor.core.scheduler,react
+ or.util,reactor.util.annotation,reactor.util.concurrent,reactor.util.co
+ ntext,reactor.util.function,reactor.util.retry
+Created-By: Maven Archiver 3.6.6
+Java-Version: 17
+Build-Jdk-Spec: 21
+Bundle-ActivationPolicy: lazy
+Eclipse-BundleShape: dir
+Require-Capability: osgi.ee;filter:="(&(osgi.ee=JavaSE)(version=1.8))"

@@ -1,0 +1,17 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: DMP AI - RAG (port of com.dbeaver.model.ai.rag)
+Bundle-Vendor: DMP
+Bundle-SymbolicName: org.dmp.ai.rag;singleton:=true
+Bundle-Version: 1.0.0.qualifier
+Bundle-Release-Date: 20260713
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-ActivationPolicy: lazy
+Require-Bundle: org.jkiss.dbeaver.model;visibility:=reexport,
+ org.jkiss.dbeaver.model.ai;visibility:=reexport,
+ org.jkiss.dbeaver.model.jdbc,
+ org.jkiss.dbeaver.model.sql.jdbc,
+ org.jkiss.dbeaver.registry,
+ org.jkiss.bundle.apache.dbcp
+Export-Package: org.dmp.ai.rag
+Automatic-Module-Name: org.dmp.ai.rag
