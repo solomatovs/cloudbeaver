@@ -16,6 +16,11 @@
                           replaces="openai"
                           default="true"
                           supportsFunctions="true"/>
+        <completionEngine id="dmp-openai-chat"
+                          label="OpenAI (Chat Completions)"
+                          class="org.dmp.ai.engine.engine.openai.OpenAIChatEnginePro"
+                          properties="org.dmp.ai.engine.engine.openai.OpenAIPropertiesPro"
+                          supportsFunctions="true"/>
         <completionEngine id="dmp-ollama"
                           label="Ollama"
                           class="org.dmp.ai.engine.engine.ollama.OllamaCompletionEngine"
