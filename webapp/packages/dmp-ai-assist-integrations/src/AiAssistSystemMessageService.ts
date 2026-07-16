@@ -4,9 +4,13 @@
  *
  * Licensed under the Apache License, Version 2.0.
  */
+import { ConfirmationDialog } from '@cloudbeaver/core-blocks';
 import type { IConnectionInfoParams } from '@cloudbeaver/core-connections';
 import { injectable } from '@cloudbeaver/core-di';
-import { GraphQLService } from '@cloudbeaver/core-sdk';
+import { CommonDialogService, DialogueStateResult } from '@cloudbeaver/core-dialogs';
+import { AiChatContextService, AiChatConversationsService, AiChatMessageService } from '@cloudbeaver/dmp-ai-chat';
+
+import { ConnectionInfoAiResource } from './ConnectionInfoAiResource.js';
 
 /**
  * System message types accepted by `aiSendSystemChatMessage`.
@@ -31,48 +35,77 @@ export enum AiIntegrationPromptGenerator {
 }
 
 /**
- * Thin facade that reproduces the assist-integration entry-point of the chat plugin:
- * create a conversation bound to a data source with the appropriate prompt generator and
- * push a system message into it.
+ * Assist-integration entry-point of the chat plugin: create a conversation bound to a
+ * data source with the appropriate prompt generator and push a system message into it.
  *
- * NOTE: in the fully integrated EE build this delegates to
- * `@cloudbeaver/dmp-ai-chat` `AiChatMessageService.sendSystemMessage` (which additionally
- * activates the chat side-panel and selects its tab). Here we talk to the shared SDK directly
- * so the plugin stays self-contained; panel activation is left to the chat plugin when present.
+ * Delegates to `@cloudbeaver/dmp-ai-chat` services so that the chat side-panel is
+ * activated, the chat context switches to the target connection and the freshly
+ * created conversation becomes the selected one (EE parity).
  */
-@injectable(() => [GraphQLService])
+@injectable(() => [AiChatContextService, AiChatConversationsService, AiChatMessageService, ConnectionInfoAiResource, CommonDialogService])
 export class AiAssistSystemMessageService {
-  constructor(private readonly graphQLService: GraphQLService) {}
+  constructor(
+    private readonly aiChatContextService: AiChatContextService,
+    private readonly aiChatConversationsService: AiChatConversationsService,
+    private readonly aiChatMessageService: AiChatMessageService,
+    private readonly connectionInfoAiResource: ConnectionInfoAiResource,
+    private readonly commonDialogService: CommonDialogService,
+  ) {}
 
-  async createConversation(dataSourceId: IConnectionInfoParams, promptGeneratorId: AiIntegrationPromptGenerator): Promise<string> {
-    const { conversation } = await this.graphQLService.sdk.dmpCreateChatConversation({
-      config: {
-        dataSourceId: { projectId: dataSourceId.projectId, connectionId: dataSourceId.connectionId },
-        promptGeneratorId,
-      },
-    });
-
-    return conversation.id;
-  }
-
-  async sendSystemMessage(conversationId: string, type: AiSystemMessageType, parameters?: Record<string, any>): Promise<void> {
-    await this.graphQLService.sdk.dmpSendConversationSystemMessage({
-      conversationId,
-      type,
-      parameters,
-    });
-  }
-
-  /** Create a fresh conversation for the given integration and immediately emit its system message. */
+  /**
+   * Create a fresh conversation for the given integration and immediately emit its system message.
+   * Returns the conversation id, or `null` when the user declined the metadata transfer confirmation.
+   */
   async startSystemMessage(
     dataSourceId: IConnectionInfoParams,
     promptGeneratorId: AiIntegrationPromptGenerator,
     type: AiSystemMessageType,
     parameters?: Record<string, any>,
-  ): Promise<string> {
-    const conversationId = await this.createConversation(dataSourceId, promptGeneratorId);
-    await this.sendSystemMessage(conversationId, type, parameters);
+  ): Promise<string | null> {
+    const connectionKey = { projectId: dataSourceId.projectId, connectionId: dataSourceId.connectionId };
 
-    return conversationId;
+    // the server rejects prompts ("AI services restricted ...") until the metadata transfer
+    // is confirmed for the connection, so ask the user first (EE parity)
+    const confirmed = await this.ensureMetaTransferConfirmed(connectionKey);
+
+    if (!confirmed) {
+      return null;
+    }
+
+    const currentKey = this.aiChatContextService.currentContext?.connectionKey;
+
+    // switch the chat context to the target connection so the new conversation is visible
+    // in the panel's conversation list (setContext resets the current conversation selection,
+    // so it must happen before createConversation selects the new one)
+    if (currentKey?.projectId !== connectionKey.projectId || currentKey?.connectionId !== connectionKey.connectionId) {
+      this.aiChatContextService.setContext({ connectionKey });
+    }
+
+    const conversation = await this.aiChatConversationsService.createConversation(connectionKey, promptGeneratorId);
+    await this.aiChatMessageService.sendSystemMessage(conversation.id, type, parameters);
+
+    return conversation.id;
+  }
+
+  private async ensureMetaTransferConfirmed(connectionKey: IConnectionInfoParams): Promise<boolean> {
+    const settings = await this.connectionInfoAiResource.load(connectionKey);
+
+    if (settings?.metaTransferConfirmed) {
+      return true;
+    }
+
+    const result = await this.commonDialogService.open(ConfirmationDialog, {
+      title: 'plugin_ai_assist_integrations_meta_transfer_title',
+      message: 'plugin_ai_assist_integrations_meta_transfer_message',
+      confirmActionText: 'ui_yes',
+    });
+
+    if (result.status !== DialogueStateResult.Resolved) {
+      return false;
+    }
+
+    await this.connectionInfoAiResource.save(connectionKey, { metaTransferConfirmed: true });
+
+    return true;
   }
 }

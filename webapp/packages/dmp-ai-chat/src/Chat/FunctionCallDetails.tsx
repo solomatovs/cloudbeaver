@@ -6,7 +6,7 @@
  */
 import { observer } from 'mobx-react-lite';
 
-import { Container, s, useS, useTranslate } from '@cloudbeaver/core-blocks';
+import { s, useS, useTranslate } from '@cloudbeaver/core-blocks';
 import { useService } from '@cloudbeaver/core-di';
 import type { AiFunctionCall } from '@cloudbeaver/core-sdk';
 
@@ -17,36 +17,43 @@ interface Props {
   calls: AiFunctionCall[];
 }
 
+/**
+ * Call description + PARAMETERS section of an expanded tool call, matching the EE
+ * card layout (`docs/dmp-ai/ee-parity/screenshots/dbeaver-ee.png`): the function
+ * description on top, a separator, then the `ПАРАМЕТРЫ` section with the arguments.
+ * The function name itself is the collapsible row title (FunctionCallRow), so it is
+ * not repeated here.
+ */
 export const FunctionCallDetails = observer<Props>(function FunctionCallDetails({ calls }) {
   const translate = useTranslate();
   const styles = useS(style);
   const aiFunctionsService = useService(AiFunctionsService);
 
   return (
-    <Container vertical gap dense noWrap>
+    <>
       {calls.map(call => {
         const fn = aiFunctionsService.getFunction(call.functionName);
         const args = (call.arguments ?? {}) as Record<string, any>;
+        const hasArgs = Object.keys(args).length > 0;
 
         return (
-          <Container key={call.id} vertical dense noWrap>
-            <div className={s(styles, { functionName: true })}>
-              <b>{call.functionName}</b>
-              {fn?.description ? <span className={s(styles, { hint: true })}> — {fn.description}</span> : null}
-            </div>
-            {Object.keys(args).length > 0 ? (
-              <Container vertical dense noWrap>
-                <div className={s(styles, { hint: true })}>{translate('plugin_ai_chat_function_parameters')}</div>
+          <div key={call.id} className={s(styles, { call: true })}>
+            {fn?.description ? <div className={s(styles, { description: true })}>{fn.description}</div> : null}
+            {hasArgs ? (
+              <div className={s(styles, { section: true })}>
+                {fn?.description ? <div className={s(styles, { separator: true })} /> : null}
+                <div className={s(styles, { sectionTitle: true })}>{translate('plugin_ai_chat_function_parameters')}</div>
                 {Object.entries(args).map(([name, value]) => (
                   <div key={name} className={s(styles, { parameter: true })}>
-                    {name}: <code className={s(styles, { code: true })}>{typeof value === 'string' ? value : JSON.stringify(value)}</code>
+                    <span className={s(styles, { parameterName: true })}>{name}:</span>{' '}
+                    <code className={s(styles, { code: true })}>{typeof value === 'string' ? value : JSON.stringify(value)}</code>
                   </div>
                 ))}
-              </Container>
+              </div>
             ) : null}
-          </Container>
+          </div>
         );
       })}
-    </Container>
+    </>
   );
 });

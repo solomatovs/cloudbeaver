@@ -26,7 +26,13 @@
       "path": "../core-cli"
     },
     {
+      "path": "../core-connections"
+    },
+    {
       "path": "../core-di"
+    },
+    {
+      "path": "../core-dialogs"
     },
     {
       "path": "../core-events"
@@ -59,7 +65,19 @@
       "path": "../core-view"
     },
     {
+      "path": "../plugin-codemirror6"
+    },
+    {
       "path": "../plugin-navigation-tabs"
+    },
+    {
+      "path": "../plugin-sql-editor"
+    },
+    {
+      "path": "../plugin-sql-editor-codemirror"
+    },
+    {
+      "path": "../plugin-sql-editor-navigation-tab"
     },
     {
       "path": "../plugin-tools-panel"

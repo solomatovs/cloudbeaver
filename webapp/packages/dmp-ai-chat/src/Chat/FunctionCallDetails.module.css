@@ -4,8 +4,39 @@
  *
  * Licensed under the Apache License, Version 2.0.
  */
-.functionName {
-  composes: theme-typography--body2 from global;
+.call {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 100%;
+}
+
+.description {
+  composes: theme-typography--body2 theme-text-text-hint-on-light from global;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.separator {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--theme-background);
+}
+
+.sectionTitle {
+  composes: theme-typography--caption theme-text-text-hint-on-light from global;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .parameter {
@@ -13,10 +44,13 @@
   overflow-wrap: anywhere;
 }
 
-.hint {
-  composes: theme-typography--caption theme-text-text-hint-on-light from global;
+.parameterName {
+  composes: theme-text-text-hint-on-light from global;
 }
 
 .code {
   font-family: var(--theme-font-family-mono);
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: var(--theme-secondary);
 }

@@ -319,10 +319,15 @@ public class WebServiceAI implements DBWServiceAI {
    @Override
    public List<WebAIChatConversation> getChatConversations(WebSession webSession, DataSourceId dataSourceId) throws DBWebException {
       AIChatSession session = this.getAiChatSession(webSession);
-      DBPDataSourceContainer connectionInfo = this.getDataSource(webSession, dataSourceId);
 
       try {
-         return session.getAllConversations(connectionInfo).stream().map(c -> new WebAIChatConversation(webSession, c)).collect(Collectors.toList());
+         // EE parity: a null dataSourceId filter means "all conversations".
+         // AIChatSession#getAllConversations(container) with a null container would return
+         // only conversations created without a data source, hiding everything else.
+         List<AIChatConversation> conversations = dataSourceId == null
+            ? session.getAllConversations()
+            : session.getAllConversations(this.getDataSource(webSession, dataSourceId));
+         return conversations.stream().map(c -> new WebAIChatConversation(webSession, c)).collect(Collectors.toList());
       } catch (DBException var6) {
          throw new DBWebException(var6.getMessage(), var6);
       }
@@ -378,7 +383,7 @@ public class WebServiceAI implements DBWServiceAI {
          AIChatMessage result = new AIChatMessage(conversation.getNextMessageId(), AIMessage.assistantMessage("", null));
          if (!AIUtils.hasValidConfiguration()) {
             throw new DBWebException("Invalid configuration");
-         } else if (webSession.getAttribute(WebAIUtils.getWaitingAttr(conversation)) != null) {
+         } else if (WebAIUtils.isWaitingForResponse(webSession, conversation)) {
             throw new DBWebException("Conversation is already waiting for response");
          } else {
             WebAIUtils.scheduleConversationSubmission(webSession, aiChatSession, conversation, null, "AI completion");
@@ -683,13 +688,20 @@ public class WebServiceAI implements DBWServiceAI {
 
    private AIChatSession createChatSession(final WebSession webSession) {
       // This fork has no QM-backed AI chat storage (EE WebSessionPro#getQmController),
-      // so chat history is kept in-memory for the lifetime of the web session.
+      // so chat history is kept in the process-wide in-memory storage keyed by user id.
+      // The singleton (not a per-session instance) is required: AIChatSession is recreated
+      // on re-login/session refresh and repopulates its conversations from this storage.
       LazyValue<QMAIChatStorage, DBException> qmChatStorage = new LazyValue<QMAIChatStorage, DBException>() {
          protected QMAIChatStorage initialize() {
-            return new QMAIChatStorageInMemory();
+            return QMAIChatStorageInMemory.getInstance();
          }
       };
-      SessionIdProvider sessionIdProvider = monitor -> webSession.getUserId();
+      // Storage key: user id when authenticated, web session id for anonymous sessions
+      // (ConcurrentHashMap in the storage does not accept null keys).
+      SessionIdProvider sessionIdProvider = monitor -> {
+         String userId = webSession.getUserId();
+         return userId != null ? userId : webSession.getSessionId();
+      };
       final AIChatSession aiChatSession = new AIChatSession(
          webSession.getWorkspace(),
          dataSourceContainer -> DBUtils.getDefaultContext(dataSourceContainer, false),

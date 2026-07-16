@@ -58,10 +58,6 @@ export class AiChatMessagesResource extends CachedMapResource<string, IAiChatMes
       event => {
         const key = createMessageKey(event.messageId, event.conversationId);
 
-        if (this.getMessage(key)) {
-          return;
-        }
-
         runInAction(() => {
           const message: IAiChatMessage = {
             conversationId: event.conversationId,
@@ -75,7 +71,16 @@ export class AiChatMessagesResource extends CachedMapResource<string, IAiChatMes
             functionConfirmation: event.functionConfirmation,
           };
 
-          this.addMessages(event.conversationId, [message]);
+          const existing = this.getMessage(key);
+          if (existing) {
+            // aiSendChatMessage returns an assistant placeholder that shares the id of the
+            // message the server later pushes over WS (a CONFIRMATION when a tool call is
+            // needed). Dropping the WS event would lose the real role/functionConfirmation and
+            // the conversation would hang, so upgrade the stored message in place instead.
+            Object.assign(existing, message);
+          } else {
+            this.addMessages(event.conversationId, [message]);
+          }
 
           const conversation = this.aiChatConversationsResource.get(event.conversationId);
           if (conversation) {
@@ -86,9 +91,7 @@ export class AiChatMessagesResource extends CachedMapResource<string, IAiChatMes
           }
 
           // auto-confirm built-in (system) functions
-          if (isConfirmationMessage(message) && !this.isExternalFunction(key)) {
-            this.processFunctionCall(key, true);
-          }
+          this.maybeAutoConfirmPending(event.conversationId);
         });
       },
       undefined,
@@ -241,6 +244,51 @@ export class AiChatMessagesResource extends CachedMapResource<string, IAiChatMes
     }
   }
 
+  /**
+   * Auto-confirms a CONFIRMATION message when all of its tool calls are built-in
+   * (system) functions. The system/external classification lives in the functions
+   * catalog (`AiFunctionsResource`) which is loaded lazily, so the decision has to
+   * wait for the catalog: deciding synchronously against a not-yet-loaded catalog
+   * classified every `db_*` call as external, no confirmation was ever emitted and
+   * the server kept waiting while the UI showed only a spinner.
+   */
+  private async autoConfirmSystemFunctions(key: IAiChatMessageKey): Promise<void> {
+    // catalog load failure falls back to manual confirmation buttons
+    await this.aiFunctionsResource.load();
+
+    if (!this.isExternalFunction(key)) {
+      this.processFunctionCall(key, true);
+    }
+  }
+
+  /** Keys already auto-confirmed in this session — the server must not receive a duplicate confirmation. */
+  private readonly autoConfirmAttempted = new Set<string>();
+
+  /**
+   * Auto-confirms the trailing unanswered CONFIRMATION of a conversation regardless of
+   * how it reached the store: the WS handler dedupes messages that already arrived via a
+   * concurrent GraphQL reload, so hooking only the WS path misses exactly those messages.
+   * Only the LAST message is considered — an answered confirmation is followed by
+   * FUNCTION/ASSISTANT messages and therefore never matches.
+   */
+  private maybeAutoConfirmPending(conversationId: string): void {
+    const messages = this.getMessages(conversationId);
+    const last = messages[messages.length - 1];
+
+    if (!last || !isConfirmationMessage(last)) {
+      return;
+    }
+
+    const dedupeKey = `${conversationId}:${last.id}`;
+
+    if (this.autoConfirmAttempted.has(dedupeKey)) {
+      return;
+    }
+    this.autoConfirmAttempted.add(dedupeKey);
+
+    this.autoConfirmSystemFunctions(createMessageKey(last.id, conversationId)).catch(() => {});
+  }
+
   /** Returns true when at least one of the message's function calls is a non-system (external/MCP) function. */
   isExternalFunction(key: IAiChatMessageKey): boolean {
     const message = this.getMessage(key);
@@ -257,6 +305,7 @@ export class AiChatMessagesResource extends CachedMapResource<string, IAiChatMes
       const { result } = await this.graphQLService.sdk.dmpGetChatConversationMessages({ conversationId: String(conversationId) });
       const messages = (result?.messages ?? []) as IAiChatMessage[];
       this.set(String(conversationId), messages);
+      this.maybeAutoConfirmPending(String(conversationId));
     });
 
     return this.data;

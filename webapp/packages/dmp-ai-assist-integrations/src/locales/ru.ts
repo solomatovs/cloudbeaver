@@ -16,6 +16,12 @@ export default [
   ['plugin_ai_assist_integrations_explain_node', 'Объяснить объект'],
   ['plugin_ai_assist_integrations_explain_node_fail', 'Не удалось объяснить объект'],
 
+  ['plugin_ai_assist_integrations_meta_transfer_title', 'Передача метаданных в ИИ'],
+  [
+    'plugin_ai_assist_integrations_meta_transfer_message',
+    'Для использования функций ИИ метаданные базы данных (названия таблиц и колонок) будут переданы провайдеру ИИ. Продолжить?',
+  ],
+
   ['plugin_ai_assist_integrations_settings_title', 'ИИ'],
   ['plugin_ai_assist_integrations_settings_mcp_enabled', 'Включить интеграцию MCP'],
   ['plugin_ai_assist_integrations_settings_meta_transfer_confirmed', 'Разрешить передачу метаданных в ИИ'],

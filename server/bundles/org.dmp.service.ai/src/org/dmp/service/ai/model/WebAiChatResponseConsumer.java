@@ -51,10 +51,11 @@ public class WebAiChatResponseConsumer implements AIChatResponseConsumer {
       AIChatMessage errorMessage = this.conversation.addMessage(AIMessage.errorMessage(throwable));
       if (this.responseBuilder.isEmpty()) {
          this.webSession.addSessionEvent(new WSAiChatMessageEvent(new WebAIMessage(errorMessage, this.conversation)));
-      } else {
-         this.webSession.addSessionEvent(new WSAiChatMessageErrorEvent(this.conversation.getId(), this.conversation.getNextMessageId(), throwable));
       }
 
+      // Always notify the client about the failure so it can reset the waiting state
+      // (see BE-2: cb_ai_chat_message_error must be sent on any LLM error).
+      this.webSession.addSessionEvent(new WSAiChatMessageErrorEvent(this.conversation.getId(), errorMessage.id(), throwable));
       this.chatSession.notifyMessageAdd(this.conversation, errorMessage);
    }
 
@@ -64,5 +65,9 @@ public class WebAiChatResponseConsumer implements AIChatResponseConsumer {
          this.chatSession.notifyMessageAdd(this.conversation, responseMessage);
          this.webSession.addSessionEvent(new WSAiChatMessageChunkEvent(this.conversation.getId(), responseMessage.id(), null, true));
       }
+
+      // Mirror AIChatSessionResponseConsumer: finish the conversation turn so that
+      // AIChatConversation.finishFuture completes and pending submissions can be chained.
+      this.conversation.promptProcessed(finishConversation);
    }
 }

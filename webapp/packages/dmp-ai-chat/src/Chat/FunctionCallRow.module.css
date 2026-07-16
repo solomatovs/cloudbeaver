@@ -1,0 +1,66 @@
+/*
+ * CloudBeaver - Cloud Database Manager
+ * Copyright (C) 2020-2025 DBeaver Corp and others
+ *
+ * Licensed under the Apache License, Version 2.0.
+ */
+.functionCallRow {
+  /* height strictly by content: like .message, override the `.container > * { flex: 1 1 100% }`
+     the message-list Container applies to every child. Without this a collapsed tool-call row
+     grows to fill the remaining column height, pushing the assistant text far below (EE keeps
+     the text tight under the collapsed row). */
+  flex: 0 0 auto !important;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 100%;
+}
+
+.row {
+  composes: theme-typography--body2 theme-text-text-hint-on-light from global;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 4px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  border-radius: var(--theme-form-element-radius);
+  text-align: left;
+}
+
+.row:hover,
+.row:focus-visible {
+  background: var(--theme-secondary);
+}
+
+.chevron {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  opacity: 0.5;
+  transform: rotate(-90deg);
+  transition: transform var(--duration-medium) var(--ease-smooth);
+
+  &.expanded {
+    transform: rotate(0deg);
+  }
+}
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  padding: 4px 4px 4px 24px;
+}
+
+.loader {
+  padding: 4px 4px 4px 24px;
+}

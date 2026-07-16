@@ -35,29 +35,28 @@ public class AIFunctionCallConsumer implements Consumer<List<AIFunctionCall>> {
       List<AIFunctionCall> validFunctionCalls = new ArrayList<>();
       List<AIFunctionCall> invalidFunctionCalls = new ArrayList<>();
 
-      label52:
       for (AIFunctionCall fc : aiFunctionCalls) {
          AIFunctionDescriptor function = fc.getOrResolveFunction(this.chatSession.getAssistant().getToolboxManager());
          if (function == null) {
             invalidFunctionCalls.add(fc);
-         } else {
-            boolean hasInvalidParameters = false;
+            continue;
+         }
 
-            for (AIFunctionParameter parameter : function.getParameters()) {
-               if (parameter.isRequired()) {
-                  String strValue = CommonUtils.toString(fc.getArguments().get(parameter.getName()));
-                  if (CommonUtils.isEmpty(strValue)) {
-                     hasInvalidParameters = true;
-                     if (hasInvalidParameters) {
-                        invalidFunctionCalls.add(fc);
-                     } else {
-                        validFunctionCalls.add(fc);
-                     }
-                     continue label52;
-                  }
+         boolean hasInvalidParameters = false;
+         for (AIFunctionParameter parameter : function.getParameters()) {
+            if (parameter.isRequired()) {
+               String strValue = CommonUtils.toString(fc.getArguments().get(parameter.getName()));
+               if (CommonUtils.isEmpty(strValue)) {
+                  hasInvalidParameters = true;
+                  break;
                }
             }
-            break;
+         }
+
+         if (hasInvalidParameters) {
+            invalidFunctionCalls.add(fc);
+         } else {
+            validFunctionCalls.add(fc);
          }
       }
 

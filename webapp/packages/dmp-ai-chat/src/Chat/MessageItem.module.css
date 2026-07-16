@@ -5,15 +5,72 @@
  * Licensed under the Apache License, Version 2.0.
  */
 .message {
+  /* height strictly by content: overrides `.container > * { flex: 1 1 100% }`
+     applied by the message list Container (the "huge ~200px block" bug) */
+  flex: 0 0 auto !important;
   max-width: 100%;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .user {
-  composes: theme-background-secondary theme-text-on-secondary from global;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   align-self: flex-end;
   max-width: 85%;
+}
+
+/* GAP-08: assistant message is a full-width, left-aligned block (not a bubble) */
+.assistant {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  align-self: stretch;
+  white-space: normal;
+}
+
+.bubble {
+  composes: theme-text-on-primary from global;
+  background-color: var(--theme-primary);
+  width: fit-content;
+  max-width: 100%;
   padding: 8px 12px;
   border-radius: var(--theme-group-element-radius);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  visibility: hidden;
+}
+
+.user:hover .actions,
+.user:focus-within .actions {
+  visibility: visible;
+}
+
+/* Assistant copy action: kept in the accessibility tree (opacity instead of
+   visibility) to match the EE aria reference, revealed on hover/focus */
+.assistantActions {
+  justify-content: flex-start;
+  visibility: visible;
+  opacity: 0;
+}
+
+.assistant:hover .assistantActions,
+.assistant:focus-within .assistantActions {
+  opacity: 1;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

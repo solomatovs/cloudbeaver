@@ -7,3 +7,14 @@
 .messageList {
   padding: 8px;
 }
+
+/* GAP-12: inline typing indicator shown at the place of the future assistant message */
+.pendingIndicator {
+  /* height strictly by content: overrides `.container > * { flex: 1 1 100% }`
+     applied by the message list Container (same as in MessageItem.module.css) */
+  flex: 0 0 auto !important;
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: 24px;
+}

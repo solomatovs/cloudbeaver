@@ -60,7 +60,7 @@ public class WebAIChatConversation {
    }
 
    public boolean isWaitingForResponse() {
-      return this.webSession.getAttribute("ai.waiting." + this.conversation.getId()) != null;
+      return org.dmp.service.ai.WebAIUtils.isWaitingForResponse(this.webSession, this.conversation);
    }
 
    public String getSystemMessageType() {

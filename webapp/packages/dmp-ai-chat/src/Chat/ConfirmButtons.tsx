@@ -14,20 +14,27 @@ import { createMessageKey, type IAiChatMessage } from '../types.js';
 
 interface Props {
   message: IAiChatMessage;
+  /** Called right after the decision is emitted, so the parent can switch to the "executing" view. */
+  onProcess?: (confirmed: boolean) => void;
 }
 
-export const ConfirmButtons = observer<Props>(function ConfirmButtons({ message }) {
+export const ConfirmButtons = observer<Props>(function ConfirmButtons({ message, onProcess }) {
   const translate = useTranslate();
   const aiChatMessagesResource = useService(AiChatMessagesResource);
 
   const key = createMessageKey(message.id, message.conversationId);
 
+  function process(confirmed: boolean) {
+    aiChatMessagesResource.processFunctionCall(key, confirmed);
+    onProcess?.(confirmed);
+  }
+
   return (
     <Container gap dense keepSize noWrap>
-      <Button size="small" loader onClick={() => aiChatMessagesResource.processFunctionCall(key, true)}>
+      <Button size="small" loader onClick={() => process(true)}>
         {translate('ui_allow')}
       </Button>
-      <Button size="small" variant="secondary" loader onClick={() => aiChatMessagesResource.processFunctionCall(key, false)}>
+      <Button size="small" variant="secondary" loader onClick={() => process(false)}>
         {translate('ui_decline')}
       </Button>
     </Container>

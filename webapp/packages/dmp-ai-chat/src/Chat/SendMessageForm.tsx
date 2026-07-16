@@ -5,9 +5,9 @@
  * Licensed under the Apache License, Version 2.0.
  */
 import { observer } from 'mobx-react-lite';
-import { useContext, useState } from 'react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
 
-import { Button, Container, Form, s, Textarea, useS, useTranslate } from '@cloudbeaver/core-blocks';
+import { Container, Form, Group, IconButton, s, Textarea, useS, useTranslate } from '@cloudbeaver/core-blocks';
 import { useService } from '@cloudbeaver/core-di';
 import { NotificationService } from '@cloudbeaver/core-events';
 
@@ -25,11 +25,24 @@ export const SendMessageForm = observer(function SendMessageForm() {
   const notificationService = useService(NotificationService);
 
   const [text, setText] = useState('');
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const processing = aiChatConversationsService.processing;
+  const sendDisabled = !text.trim() || context.disabled || processing;
+
+  useLayoutEffect(() => {
+    const element = textareaRef.current;
+
+    if (element) {
+      element.style.height = 'auto';
+      element.style.height = `${element.scrollHeight}px`;
+    }
+  }, [text]);
 
   async function submit() {
     const value = text.trim();
 
-    if (!value || context.disabled) {
+    if (!value || context.disabled || aiChatConversationsService.processing) {
       return;
     }
 
@@ -49,20 +62,27 @@ export const SendMessageForm = observer(function SendMessageForm() {
   }
 
   return (
-    <Container className={s(styles, { sendMessageForm: true })} keepSize gap dense noWrap flexEnd>
+    <Container className={s(styles, { sendMessageForm: true })} keepSize>
       <Form contents onSubmit={submit}>
-        <Textarea
-          rows={2}
-          value={text}
-          disabled={context.disabled}
-          placeholder={translate('plugin_ai_chat_submit_message_placeholder')}
-          fill
-          embedded
-          onChange={value => setText(value)}
-        />
-        <Button type="submit" variant="primary" disabled={!text.trim() || context.disabled} loader>
-          {translate('plugin_ai_chat_send')}
-        </Button>
+        <Group className={s(styles, { inputGroup: true })} box fill>
+          <Textarea
+            ref={textareaRef}
+            className={s(styles, { messageField: true })}
+            rows={1}
+            value={text}
+            disabled={context.disabled}
+            placeholder={translate('plugin_ai_chat_submit_message_placeholder')}
+            onChange={value => setText(value)}
+          />
+          <IconButton
+            className={s(styles, { sendButton: true })}
+            type="submit"
+            name="/icons/send.svg#root"
+            viewBox="0 0 16 16"
+            title={translate('plugin_ai_chat_send')}
+            disabled={sendDisabled}
+          />
+        </Group>
       </Form>
     </Container>
   );

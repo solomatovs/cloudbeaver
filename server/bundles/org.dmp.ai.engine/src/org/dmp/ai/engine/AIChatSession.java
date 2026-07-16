@@ -218,6 +218,21 @@ public class AIChatSession {
          .toList();
    }
 
+   /**
+    * Returns all conversations of this session regardless of their data source.
+    * Used by the web listing endpoint: a {@code null} dataSourceId filter means "everything",
+    * while {@link #getAllConversations(DBPDataSourceContainer)} with {@code null} would return
+    * only conversations created without a data source.
+    */
+   public List<AIChatConversation> getAllConversations() throws DBException {
+      this.init();
+      return this.conversations
+         .values()
+         .stream()
+         .sorted(Comparator.comparing(AIChatConversation::getLastMessageTime).reversed())
+         .toList();
+   }
+
    public Set<DBPDataSourceContainer> getAllDataSources() throws DBException {
       this.init();
       Set<DBPDataSourceContainer> dsList = new LinkedHashSet<>();

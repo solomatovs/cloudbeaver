@@ -16,6 +16,12 @@ export default [
   ['plugin_ai_assist_integrations_explain_node', 'Explain object'],
   ['plugin_ai_assist_integrations_explain_node_fail', 'Failed to explain the object'],
 
+  ['plugin_ai_assist_integrations_meta_transfer_title', 'AI metadata transfer'],
+  [
+    'plugin_ai_assist_integrations_meta_transfer_message',
+    'To use AI features, the database metadata (table and column names) will be transferred to the AI provider. Do you want to continue?',
+  ],
+
   ['plugin_ai_assist_integrations_settings_title', 'AI'],
   ['plugin_ai_assist_integrations_settings_mcp_enabled', 'Enable MCP integration'],
   ['plugin_ai_assist_integrations_settings_meta_transfer_confirmed', 'Allow transferring metadata to AI'],

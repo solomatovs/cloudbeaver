@@ -164,7 +164,10 @@ public class AIChatConversation {
 
    public LocalDateTime getLastMessageTime() {
       List<AIChatMessage> messages = this.getMessages();
-      return messages.isEmpty() ? LocalDateTime.MIN : messages.getLast().message().getTime();
+      // Fall back to the conversation creation time (not LocalDateTime.MIN) so that a freshly
+      // created conversation without messages sorts as the newest one in the history listing
+      // (EE shows the current conversation on top) instead of dropping to the very bottom.
+      return messages.isEmpty() ? this.time : messages.getLast().message().getTime();
    }
 
    public boolean isTemporary() {

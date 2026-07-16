@@ -36,9 +36,10 @@ export class AiAssistExplainQueryService {
 
   async fixError(connectionKey: IConnectionInfoParams, query: string | undefined, error: string): Promise<void> {
     try {
+      // the server-side handler (`WebServiceAI.getErrorMessage`) reads `errorMessage` and requires a non-empty `query`
       await this.systemMessageService.startSystemMessage(connectionKey, AiIntegrationPromptGenerator.SqlFix, AiSystemMessageType.Error, {
         query,
-        error,
+        errorMessage: error,
       });
     } catch (exception: any) {
       this.notificationService.logException(exception, 'plugin_ai_assist_integrations_explain_query_fail');

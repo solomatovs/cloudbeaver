@@ -4,6 +4,48 @@
  *
  * Licensed under the Apache License, Version 2.0.
  */
-.hint {
+
+/* EE-parity tool card: bordered box, subtle fill, sections stacked with a gap.
+   Values mirror CloudBeaver Enterprise (border rgb(57,57,70) = --theme-background,
+   radius 4px, padding 8px, gap 12px). Plain flexbox — not the layout Container —
+   so the <pre> result grows with its content instead of collapsing to height 0. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 4px 0;
+  padding: 8px;
+  border: 1px solid var(--theme-background);
+  border-radius: 4px;
+  background: rgba(127, 127, 140, 0.06);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.separator {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--theme-background);
+}
+
+.sectionTitle {
   composes: theme-typography--caption theme-text-text-hint-on-light from global;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.value {
+  composes: theme-typography--body2 from global;
+  font-family: var(--theme-font-family-mono);
+  margin: 0;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

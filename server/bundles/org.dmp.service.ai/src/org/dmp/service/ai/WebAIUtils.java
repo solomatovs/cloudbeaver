@@ -8,10 +8,12 @@ import org.dmp.ai.engine.AIChatSession;
 import io.cloudbeaver.model.session.WebSession;
 import org.dmp.service.ai.model.WebAIMessage;
 import org.dmp.service.ai.model.WebAiChatResponseConsumer;
+import org.dmp.service.ai.model.events.WSAiChatMessageErrorEvent;
 import org.dmp.service.ai.model.events.WSAiChatMessageEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -29,6 +31,9 @@ import org.jkiss.dbeaver.utils.RuntimeUtils;
 public class WebAIUtils {
    private static final Log log = Log.getLog(WebAIUtils.class);
    private static final String AI_WAITING_ATTR = "ai.waiting.";
+   // Safety net: if the completion job hangs (network stall, engine bug), the waiting flag
+   // expires after this timeout so the conversation becomes usable again without a server restart.
+   private static final long WAITING_RESPONSE_TIMEOUT_MS = TimeUnit.MINUTES.toMillis(10);
 
    public static List<String> convertObjectIdsToNodePaths(DBRProgressMonitor monitor, DBPProject project, String[] objectIds) {
       List<String> customObjectIdList = new ArrayList<>();
@@ -98,7 +103,7 @@ public class WebAIUtils {
    public static CompletableFuture<AIChatConversation> scheduleConversationSubmission(
       WebSession webSession, AIChatSession aiChatSession, AIChatConversation conversation, AIConfirmation confirmation, String jobName
    ) {
-      webSession.setAttribute(getWaitingAttr(conversation), true);
+      webSession.setAttribute(getWaitingAttr(conversation), System.currentTimeMillis());
       CompletableFuture<AIChatConversation> result = new CompletableFuture<>();
       RuntimeUtils.scheduleJob(
          jobName,
@@ -107,17 +112,22 @@ public class WebAIUtils {
                AIChatResponseConsumer subscriber = new WebAiChatResponseConsumer(conversation, webSession, aiChatSession);
                aiChatSession.processAICompletion(monitor, conversation, subscriber, getConversationSettings(aiChatSession, conversation), confirmation)
                   .whenComplete((submittedConversation, error) -> {
+                     // Async (stream mode) completion: make sure the flag is gone once the turn is finished
+                     webSession.removeAttribute(getWaitingAttr(conversation));
                      if (error != null) {
                         result.completeExceptionally(error);
                      } else {
                         result.complete(submittedConversation);
                      }
                   });
-            } catch (DBException var11) {
-               log.error("Error processing AI completion", var11);
-               AIChatMessage errorMessage = conversation.addMessage(AIMessage.errorMessage(var11));
+            } catch (Throwable e) {
+               // Any failure (not only DBException) must reset the waiting flag and notify the client
+               log.error("Error processing AI completion", e);
+               AIChatMessage errorMessage = conversation.addMessage(AIMessage.errorMessage(e));
                webSession.addSessionEvent(new WSAiChatMessageEvent(new WebAIMessage(errorMessage, conversation)));
+               webSession.addSessionEvent(new WSAiChatMessageErrorEvent(conversation.getId(), errorMessage.id(), e));
                aiChatSession.notifyMessageAdd(conversation, errorMessage);
+               result.completeExceptionally(e);
             } finally {
                webSession.removeAttribute(getWaitingAttr(conversation));
             }
@@ -128,5 +138,25 @@ public class WebAIUtils {
 
    public static String getWaitingAttr(AIChatConversation conversation) {
       return "ai.waiting." + conversation.getId();
+   }
+
+   /**
+    * Checks whether the conversation is waiting for an AI response.
+    * A stale flag (older than {@link #WAITING_RESPONSE_TIMEOUT_MS}) is treated as expired and removed,
+    * so a hung completion job cannot block the conversation forever.
+    */
+   public static boolean isWaitingForResponse(WebSession webSession, AIChatConversation conversation) {
+      Object attr = webSession.getAttribute(getWaitingAttr(conversation));
+      if (attr == null) {
+         return false;
+      }
+
+      if (attr instanceof Long since && System.currentTimeMillis() - since > WAITING_RESPONSE_TIMEOUT_MS) {
+         log.warn("AI waiting flag for conversation " + conversation.getId() + " expired, resetting");
+         webSession.removeAttribute(getWaitingAttr(conversation));
+         return false;
+      }
+
+      return true;
    }
 }

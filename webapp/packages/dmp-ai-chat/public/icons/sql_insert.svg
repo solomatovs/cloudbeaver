@@ -1,0 +1,8 @@
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <g id="root">
+    <path
+      fill="currentColor"
+      d="M2 3h12v2H2V3Zm0 4h7v2H2V7Zm0 4h7v2H2v-2Zm13 1h-3v-2l-4 3 4 3v-2h3v-2Z"
+    />
+  </g>
+</svg>

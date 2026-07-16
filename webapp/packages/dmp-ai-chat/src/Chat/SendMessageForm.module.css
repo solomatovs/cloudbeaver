@@ -9,3 +9,46 @@
   border-top: 1px solid;
   padding: 8px;
 }
+
+.sendMessageForm .inputGroup {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  padding: 2px;
+  border: 1px solid var(--theme-input-border);
+  border-radius: var(--theme-form-element-radius);
+  background-color: var(--theme-input-background);
+
+  &:focus-within {
+    border-color: var(--theme-primary);
+  }
+}
+
+.messageField {
+  flex: 1 1 auto;
+  min-width: 0;
+
+  & textarea {
+    border: none;
+    background-color: transparent;
+    resize: none;
+    max-height: 120px;
+    overflow-y: auto;
+
+    &:disabled {
+      background-color: transparent;
+    }
+  }
+}
+
+.sendButton {
+  composes: theme-text-primary from global;
+  flex: 0 0 auto;
+  margin: 0 10px 14px 4px;
+
+  &:disabled,
+  &[aria-disabled='true'] {
+    opacity: 0.4;
+    cursor: default;
+  }
+}

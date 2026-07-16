@@ -9,6 +9,7 @@ import { useEffect, useMemo } from 'react';
 
 import { Container } from '@cloudbeaver/core-blocks';
 import { useService } from '@cloudbeaver/core-di';
+import { GraphQLService } from '@cloudbeaver/core-sdk';
 
 import { AiChatContextService } from '../AiChatContextService.js';
 import { AiChatConversationsResource } from '../AiChatConversationsResource.js';
@@ -20,6 +21,7 @@ import { SendMessageForm } from './SendMessageForm.js';
 export const ChatBody = observer(function ChatBody() {
   const aiChatContextService = useService(AiChatContextService);
   const aiChatConversationsResource = useService(AiChatConversationsResource);
+  const graphQLService = useService(GraphQLService);
 
   const context = aiChatContextService.currentContext;
 
@@ -35,6 +37,14 @@ export const ChatBody = observer(function ChatBody() {
 
   useEffect(() => {
     aiChatConversationsResource.loadConversations(chatContext.connectionKey).catch(() => {});
+
+    if (chatContext.connectionKey) {
+      // GAP-14: per-connection AI settings are requested when a connection gets selected.
+      // The cached resource for this operation (ConnectionInfoAiResource) lives in
+      // dmp-ai-assist-integrations which depends on this package, so the GraphQL
+      // operation is called directly here to avoid a dependency cycle.
+      graphQLService.sdk.dmpGetUserConnectionAiSettings({ dataSourceId: chatContext.connectionKey }).catch(() => {});
+    }
   }, [chatContext.connectionKey]);
 
   return (

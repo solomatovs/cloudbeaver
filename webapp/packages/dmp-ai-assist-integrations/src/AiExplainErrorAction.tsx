@@ -35,7 +35,10 @@ export const AiExplainErrorAction: PlaceholderComponent<IErrorActionsContainerDa
 
   function askAi() {
     if (connectionKey) {
-      void explainQueryService.fixError(connectionKey, undefined, error?.message ?? String(error));
+      // for SQL editor results the source is a QueryDataSource whose options carry the executed query
+      // (the server-side SQL_FIX handler requires a non-empty query)
+      const options = model.source.options as { query?: string } | null;
+      void explainQueryService.fixError(connectionKey, options?.query, error?.message ?? String(error));
     }
   }
 

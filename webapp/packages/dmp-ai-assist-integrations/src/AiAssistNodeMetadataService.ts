@@ -40,7 +40,8 @@ export class AiAssistNodeMetadataService {
       }
 
       await this.systemMessageService.startSystemMessage(connectionKey, AiIntegrationPromptGenerator.ObjectDescribe, AiSystemMessageType.Describe, {
-        nodeId: node.uri,
+        // the server-side handler (`WebServiceAI.getDescribeObjectMessage`) reads `nodePath`
+        nodePath: node.uri,
         objectName: getNodePlainName(node),
         nodeType: node.nodeType,
       });
