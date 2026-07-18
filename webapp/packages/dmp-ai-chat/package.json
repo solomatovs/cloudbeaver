@@ -49,6 +49,7 @@
     "react": "^19",
     "react-dom": "^19",
     "react-markdown": "^10",
+    "remark-gfm": "^4",
     "tslib": "^2"
   },
   "devDependencies": {

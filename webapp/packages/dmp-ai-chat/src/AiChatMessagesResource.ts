@@ -64,6 +64,7 @@ export class AiChatMessagesResource extends CachedMapResource<string, IAiChatMes
             id: event.messageId,
             role: event.role ?? AiMessageType.Assistant,
             content: event.content ?? '',
+            reasoning: '',
             displayMessage: event.displayMessage ?? event.content ?? '',
             time: event.time,
             functionCall: event.functionCall,
@@ -109,11 +110,16 @@ export class AiChatMessagesResource extends CachedMapResource<string, IAiChatMes
           if (event.chunk && message) {
             const conversation = this.aiChatConversationsResource.get(event.conversationId);
 
-            if (conversation?.waitingForResponse && message.content === '') {
+            if (conversation?.waitingForResponse && message.content === '' && (message.reasoning ?? '') === '') {
               this.onMessageStream.execute({ state: 'start', param: key });
             }
 
-            message.content += event.chunk;
+            if (event.reasoning) {
+              // chain-of-thought delta — streamed into a separate collapsible block
+              message.reasoning = (message.reasoning ?? '') + event.chunk;
+            } else {
+              message.content += event.chunk;
+            }
           }
 
           if (event.completed) {

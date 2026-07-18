@@ -57,7 +57,9 @@ class AIEngineResponseConsumerImpl implements AIEngineResponseConsumer {
 
    public void nextChunk(AIEngineResponseChunk chunk) {
       if (!this.monitor.isCanceled() && this.conversation.isActive()) {
-         if (chunk.getFunctionCall() != null) {
+         if (chunk.getReasoning() != null) {
+            this.chatListener.nextReasoningChunk(chunk.getReasoning());
+         } else if (chunk.getFunctionCall() != null) {
             if (this.logResponses) {
                System.err.println("AI function call " + chunk.getFunctionCall());
             }

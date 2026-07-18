@@ -35,6 +35,8 @@ export interface IAiChatMessage {
   id: string;
   role: AiMessageType;
   content: string;
+  /** Streamed chain-of-thought, shown in a collapsible block above the answer. */
+  reasoning?: string;
   displayMessage: string;
   time?: any;
   functionCall?: AiFunctionCall | null;

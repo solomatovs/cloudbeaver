@@ -19,6 +19,7 @@ import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
 import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.dbeaver.registry.DataSourceDescriptor;
+import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.utils.CommonUtils;
 
@@ -152,7 +153,14 @@ public class AIUtilsPro {
    }
 
    public static boolean useStreamMode() {
-      return DBWorkbench.getPlatform().getPreferenceStore().getBoolean("ai.streamMode");
+      // Stream by default so the chat renders tokens incrementally. In the headless
+      // CloudBeaver server the preference-default initializer may not run, and
+      // getBoolean() on an unset preference returns false — only honor an explicit value.
+      DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
+      if (store.contains(AIConstantsPro.AI_USE_STREAM_MODE)) {
+         return store.getBoolean(AIConstantsPro.AI_USE_STREAM_MODE);
+      }
+      return true;
    }
 
    public static boolean isRagEnabled() {

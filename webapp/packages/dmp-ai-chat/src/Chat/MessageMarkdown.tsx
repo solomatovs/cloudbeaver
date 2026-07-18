@@ -6,6 +6,7 @@
  */
 import { observer } from 'mobx-react-lite';
 import ReactMarkdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 import { s, useS } from '@cloudbeaver/core-blocks';
 
@@ -64,11 +65,19 @@ export const MessageMarkdown = observer<Props>(function MessageMarkdown({ conten
   const components: Components = {
     code: ({ className, children }) => <code className={s(styles, { inlineCode: true }, className)}>{children}</code>,
     pre: ({ node }) => <MessageCodeBlock {...extractCodeBlock(node as IHastNode | undefined)} />,
+    // wide GFM tables scroll inside their own container instead of stretching the panel
+    table: ({ children }) => (
+      <div className={s(styles, { tableWrapper: true })}>
+        <table>{children}</table>
+      </div>
+    ),
   };
 
   return (
     <div className={s(styles, { markdown: true })}>
-      <ReactMarkdown components={components}>{content}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+        {content}
+      </ReactMarkdown>
     </div>
   );
 });

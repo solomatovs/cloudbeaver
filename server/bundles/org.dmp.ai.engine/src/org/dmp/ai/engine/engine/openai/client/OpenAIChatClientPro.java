@@ -310,6 +310,10 @@ public class OpenAIChatClientPro extends OpenAIClientPro {
                     }
                 }
             }
+            String reasoning = asString(delta, "reasoning_content");
+            if (!CommonUtils.isEmpty(reasoning)) {
+                listener.nextChunk(AIEngineResponseChunk.ofReasoning(reasoning));
+            }
             String content = asString(delta, "content");
             if (!CommonUtils.isEmpty(content)) {
                 listener.nextChunk(new AIEngineResponseChunk(List.of(content)));

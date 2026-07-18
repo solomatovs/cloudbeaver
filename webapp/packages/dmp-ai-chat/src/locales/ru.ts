@@ -51,6 +51,7 @@ export default [
   ['plugin_ai_chat_action_unknown', 'Неизвестное действие'],
   ['plugin_ai_chat_function_parameters', 'Параметры'],
   ['plugin_ai_chat_function_call_expand', 'Развернуть детали вызова функции'],
+  ['plugin_ai_chat_reasoning', 'Размышления'],
   ['plugin_ai_chat_function_call_collapse', 'Свернуть детали вызова функции'],
   ['plugin_ai_chat_function_result', 'Результат'],
   ['plugin_ai_chat_function_execution_fail', 'Не удалось выполнить функцию'],

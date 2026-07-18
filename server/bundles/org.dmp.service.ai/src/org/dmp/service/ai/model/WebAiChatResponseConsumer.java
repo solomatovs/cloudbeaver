@@ -17,6 +17,8 @@ public class WebAiChatResponseConsumer implements AIChatResponseConsumer {
    private final AIChatConversation conversation;
    private final WebSession webSession;
    private final AIChatSession chatSession;
+   // reasoning (chain-of-thought) is streamed in parallel and shown in a collapsible block
+   private boolean messageStarted;
 
    public WebAiChatResponseConsumer(AIChatConversation conversation, WebSession webSession, AIChatSession chatSession) {
       this.conversation = conversation;
@@ -25,14 +27,25 @@ public class WebAiChatResponseConsumer implements AIChatResponseConsumer {
       this.responseBuilder = new StringBuilder();
    }
 
-   public void nextMessageChunk(String item) {
-      if (this.responseBuilder.isEmpty()) {
+   // Emit the empty ASSISTANT placeholder once, on the first chunk (reasoning or answer),
+   // so the client has a message to stream both the reasoning and the answer into.
+   private void ensureMessageStarted() {
+      if (!this.messageStarted) {
+         this.messageStarted = true;
          AIChatMessage chatMessage = new AIChatMessage(this.conversation.getNextMessageId(), AIMessage.assistantMessage("", null));
          this.webSession.addSessionEvent(new WSAiChatMessageEvent(new WebAIMessage(chatMessage, this.conversation)));
       }
+   }
 
+   public void nextMessageChunk(String item) {
+      this.ensureMessageStarted();
       this.responseBuilder.append(item);
       this.webSession.addSessionEvent(new WSAiChatMessageChunkEvent(this.conversation.getId(), this.conversation.getNextMessageId(), item, false));
+   }
+
+   public void nextReasoningChunk(String item) {
+      this.ensureMessageStarted();
+      this.webSession.addSessionEvent(new WSAiChatMessageChunkEvent(this.conversation.getId(), this.conversation.getNextMessageId(), item, false, true));
    }
 
    public void processFunctionCall(AIMessage fcMessage) {

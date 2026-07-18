@@ -7,6 +7,10 @@ import org.jkiss.dbeaver.model.ai.AIMessageMeta;
 public interface AIChatResponseConsumer {
    void nextMessageChunk(String var1);
 
+   /** Streamed reasoning (chain-of-thought) delta, shown separately from the answer. */
+   default void nextReasoningChunk(String delta) {
+   }
+
    void processFunctionCall(AIMessage var1);
 
    void warning(String var1);

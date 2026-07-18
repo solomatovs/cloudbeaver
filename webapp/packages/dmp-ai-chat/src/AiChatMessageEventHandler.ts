@@ -22,6 +22,8 @@ export interface IAiChatServerEvent extends ISessionEvent {
   /** streaming chunk (CbAiChatMessageChunk) */
   chunk?: string;
   completed?: boolean;
+  /** true when the chunk is a reasoning (chain-of-thought) delta rather than answer text */
+  reasoning?: boolean;
   /** error message (CbAiChatMessageError) */
   errorMessage?: string;
 }

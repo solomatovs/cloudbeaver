@@ -14,6 +14,7 @@ import { FunctionConfirmation } from './FunctionConfirmation.js';
 import { FunctionResult } from './FunctionResult.js';
 import style from './MessageContent.module.css';
 import { MessageMarkdown } from './MessageMarkdown.js';
+import { ReasoningBlock } from './ReasoningBlock.js';
 
 interface Props {
   message: IAiChatMessage;
@@ -27,8 +28,14 @@ export const MessageContent = observer<Props>(function MessageContent({ message 
     case AiMessageType.User:
       return <p className={s(styles, { text: true })}>{message.displayMessage || message.content}</p>;
     case AiMessageType.Assistant:
-      // GAP-08: assistant responses are markdown
-      return <MessageMarkdown content={message.content} />;
+      // GAP-08: assistant responses are markdown; chain-of-thought (if any) goes in a
+      // collapsible block above it, open while streaming, then collapsible.
+      return (
+        <>
+          {message.reasoning ? <ReasoningBlock reasoning={message.reasoning} streaming={!message.content} /> : null}
+          <MessageMarkdown content={message.content} />
+        </>
+      );
     case AiMessageType.System:
     case AiMessageType.Attachment:
       return <div className={s(styles, { text: true })}>{message.content}</div>;
