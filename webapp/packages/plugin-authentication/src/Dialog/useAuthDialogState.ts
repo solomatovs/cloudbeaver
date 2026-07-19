@@ -25,8 +25,6 @@ import { CachedMapAllKey } from '@cloudbeaver/core-resource';
 import { EServerErrorCode, GQLError, type UserInfo } from '@cloudbeaver/core-sdk';
 import { errorOf, isArraysEqual } from '@cloudbeaver/core-utils';
 
-import { FEDERATED_AUTH } from './FEDERATED_AUTH.js';
-
 interface IData {
   state: IState;
   exception: Error | null;
@@ -106,9 +104,10 @@ export function useAuthDialogState(accessRequest: boolean, providerId: string | 
     })
     .flat();
 
-  if (federatedProviders.length > 0) {
-    tabIds.push(FEDERATED_AUTH);
-  }
+  // DMP fork patch (keep on upstream merge): every federated provider gets its own tab
+  // (tab id = provider id) instead of the single shared FEDERATED_AUTH tab, so each one
+  // keeps its own label and configuration list in the login dialog.
+  tabIds.push(...federatedProviders.map(provider => provider.id));
 
   const state = useObservableRef<IState>(
     () => ({
@@ -156,7 +155,8 @@ export function useAuthDialogState(accessRequest: boolean, providerId: string | 
 
         if (provider) {
           if (provider.federated) {
-            this.switchAuthMode(FEDERATED_AUTH);
+            // DMP fork patch (keep on upstream merge): federated tab id is the provider id
+            this.switchAuthMode(provider.id);
           } else {
             this.switchAuthMode(getAuthProviderTabId(provider, configuration));
           }
@@ -260,7 +260,8 @@ export function useAuthDialogState(accessRequest: boolean, providerId: string | 
 
           if (provider.federated) {
             this.state.setActiveProvider(null, null);
-            this.state.switchAuthMode(FEDERATED_AUTH, false);
+            // DMP fork patch (keep on upstream merge): stay on the provider's own tab
+            this.state.switchAuthMode(provider.id, false);
           }
         }
 

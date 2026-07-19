@@ -10,6 +10,7 @@ import pluginAi0 from '@cloudbeaver/dmp-ai-chat/module';
 import pluginAi1 from '@cloudbeaver/dmp-ai-administration/module';
 import pluginAi2 from '@cloudbeaver/dmp-tools-and-mcp/module';
 import pluginAi3 from '@cloudbeaver/dmp-ai-assist-integrations/module';
+import pluginAi4 from '@cloudbeaver/dmp-identity-providers-administration/module';
 import coreAdministration from '@cloudbeaver/core-administration/module';
 import coreApp from '@cloudbeaver/core-app/module';
 import coreAuthentication from '@cloudbeaver/core-authentication/module';
@@ -241,4 +242,5 @@ export const commonSet = [
   pluginAi1,
   pluginAi2,
   pluginAi3,
+  pluginAi4,
 ];

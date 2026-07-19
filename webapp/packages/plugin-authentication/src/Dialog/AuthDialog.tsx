@@ -35,7 +35,6 @@ import style from './AuthDialog.module.css';
 import { AuthDialogFooter } from './AuthDialogFooter.js';
 import { AuthProviderForm } from './AuthProviderForm/AuthProviderForm.js';
 import { ConfigurationsList } from './AuthProviderForm/ConfigurationsList.js';
-import { FEDERATED_AUTH } from './FEDERATED_AUTH.js';
 import { getAuthProviderTabId, useAuthDialogState } from './useAuthDialogState.js';
 
 export const AuthDialog: DialogComponent<IAuthOptions> = observer(function AuthDialog({
@@ -57,7 +56,10 @@ export const AuthDialog: DialogComponent<IAuthOptions> = observer(function AuthD
 
   const showTabs = getComputed(() => dialogData.tabIds.length > 1);
   const emptyTabs = getComputed(() => dialogData.tabIds.length === 0);
-  const federate = state.tabId === FEDERATED_AUTH;
+  // DMP fork patch (keep on upstream merge): every federated provider has its own tab
+  // (tab id = provider id) instead of the single shared FEDERATED_AUTH tab
+  const federatedProvider = dialogData.federatedProviders.find(provider => provider.id === state.tabId) ?? null;
+  const federate = federatedProvider !== null;
 
   let dialogTitle: string = translate('authentication_login_dialog_title');
   let subTitle: string | undefined;
@@ -77,9 +79,12 @@ export const AuthDialog: DialogComponent<IAuthOptions> = observer(function AuthD
         tooltip = state.activeConfiguration.description;
       }
     }
-  } else if (federate) {
-    dialogTitle = `${translate('authentication_auth_federated')} ${dialogTitle}`;
-    subTitle = 'authentication_identity_provider_dialog_subtitle';
+  } else if (federatedProvider) {
+    // DMP fork patch (keep on upstream merge): title the dialog after the selected
+    // federated provider, not after the generic "Federated" slot
+    dialogTitle = `${federatedProvider.label} ${dialogTitle}`;
+    subTitle = federatedProvider.description || 'authentication_identity_provider_dialog_subtitle';
+    icon = federatedProvider.icon;
   }
 
   if (additional) {
@@ -202,28 +207,30 @@ export const AuthDialog: DialogComponent<IAuthOptions> = observer(function AuthD
                   );
                 })
                 .flat()}
-              {dialogData.federatedProviders.length > 0 && (
+              {/* DMP fork patch (keep on upstream merge): a tab per federated provider
+                  with its own label, replacing the single shared FEDERATED_AUTH tab */}
+              {dialogData.federatedProviders.map(provider => (
                 <Tab
-                  key={FEDERATED_AUTH}
-                  tabId={FEDERATED_AUTH}
-                  title={translate('authentication_auth_federated')}
+                  key={provider.id}
+                  tabId={provider.id}
+                  title={provider.description || provider.label}
                   className={s(styles, { tab: true })}
                   disabled={dialogData.authenticating}
                   onClick={() => {
                     state.setActiveProvider(null, null);
-                    state.switchAuthMode(FEDERATED_AUTH);
+                    state.switchAuthMode(provider.id);
                   }}
                 >
-                  <TabTitle>{translate('authentication_auth_federated')}</TabTitle>
+                  <TabTitle>{provider.label}</TabTitle>
                 </Tab>
-              )}
+              ))}
             </TabList>
           )}
-          {federate ? (
+          {federatedProvider ? (
             <ConfigurationsList
               activeProvider={state.activeProvider}
               activeConfiguration={state.activeConfiguration}
-              providers={dialogData.federatedProviders}
+              providers={[federatedProvider]}
               authTask={dialogData.authTask}
               className={s(styles, { configurationsList: true })}
               login={login}

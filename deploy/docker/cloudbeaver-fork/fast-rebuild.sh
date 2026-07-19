@@ -1,7 +1,7 @@
 #!/bin/bash
 # Fast iteration for the kerberos bundle ONLY — no full image rebuild.
 #
-# Compiles src/ of io.cloudbeaver.service.kerberos.auth against the already-built
+# Compiles src/ of org.dmp.service.kerberos.auth against the already-built
 # platform jars INSIDE the running `dbeaver` container (its JDK 21 + /opt/cloudbeaver
 # plugins as classpath), repackages the bundle jar in place, and restarts the container.
 # ~15s vs ~2-3 min for `./build.sh`.
@@ -16,7 +16,7 @@
 set -Eeuo pipefail
 
 CONTAINER="${CONTAINER:-dbeaver}"
-BUNDLE="io.cloudbeaver.service.kerberos.auth"
+BUNDLE="org.dmp.service.kerberos.auth"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CB_ROOT="$(cd "$HERE/../../.." && pwd)"
 SRC_DIR="$CB_ROOT/server/bundles/$BUNDLE"

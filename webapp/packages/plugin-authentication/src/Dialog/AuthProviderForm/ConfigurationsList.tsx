@@ -122,6 +122,24 @@ export const ConfigurationsList = observer<Props>(function ConfigurationsList({
     );
   }
 
+  // DMP fork patch (keep on upstream merge): a single configuration (typical Kerberos SSO
+  // setup) renders as a plain centered login button — same look as the local-auth flow —
+  // instead of a one-row list. Multi-configuration setups keep the upstream list below.
+  if (sortedConfigurations.length === 1) {
+    const single = sortedConfigurations[0]!;
+    return (
+      <Container className={className} center>
+        <Loader state={authTaskState} message="authentication_authorizing" hideException>
+          <Container keepSize center>
+            <Button type="button" onClick={() => login(false, single.provider, single.configuration)}>
+              <Translate token="authentication_login" />
+            </Button>
+          </Container>
+        </Loader>
+      </Container>
+    );
+  }
+
   return (
     <Container className={className} noWrap vertical>
       {configurations.length >= 10 && (
