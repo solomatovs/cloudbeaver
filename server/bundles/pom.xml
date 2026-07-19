@@ -30,6 +30,7 @@
         <module>io.cloudbeaver.service.security</module>
         <module>io.cloudbeaver.service.ldap.auth</module>
         <module>org.dmp.service.kerberos.auth</module>
+        <module>org.dmp.service.rp.sso</module>
 
         <module>org.dmp.bundle.jackson</module>
         <module>org.dmp.bundle.reactor</module>

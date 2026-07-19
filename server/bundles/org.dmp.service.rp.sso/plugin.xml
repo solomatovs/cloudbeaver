@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.2"?>
+
+<plugin>
+    <!-- Attach to the CE reverseProxy provider (same id, same configurations/admin UI):
+         `extended` makes WebAuthProviderRegistry keep the CE declaration but swap the
+         implementation class for ours, which adds SMAuthProviderFederated. The provider
+         then shows up as its own tab in the login dialog; the "Sign in" button opens
+         the signin URL in a popup, where nginx performs the actual authentication and
+         RpSsoServletHandler completes the auth attempt from the injected headers. -->
+    <extension point="org.jkiss.dbeaver.auth.provider">
+        <authProvider extended="reverseProxy"
+                      class="org.dmp.service.rp.sso.DmpReverseProxyAuthProvider">
+            <configuration>
+                <propertyGroup label="SSO">
+                    <property id="signin-url" label="%signin-url" type="string"
+                              description="%signin-url.description" required="false"/>
+                </propertyGroup>
+            </configuration>
+        </authProvider>
+    </extension>
+
+    <extension point="io.cloudbeaver.handler">
+        <servletHandler id="RpSsoServletHandler" class="org.dmp.service.rp.sso.RpSsoServletHandler"/>
+    </extension>
+
+    <!-- Re-binds mutation.federatedLogin so trusted+federated providers (our reverseProxy)
+         pass the GQL guard; upstream WebServiceAuthImpl stays untouched. -->
+    <extension point="io.cloudbeaver.service">
+        <service id="dmp.rp.auth" label="Reverse proxy SSO login"
+                 description="federatedLogin override allowing the trusted+federated reverse proxy provider"
+                 class="org.dmp.service.rp.sso.DmpWebServiceBindingRpAuth"/>
+    </extension>
+</plugin>
