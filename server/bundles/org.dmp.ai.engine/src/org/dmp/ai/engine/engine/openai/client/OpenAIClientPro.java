@@ -14,6 +14,16 @@ public class OpenAIClientPro extends OpenAIClientResponses {
       super(baseUrl, requestFilters);
    }
 
+   @Override
+   protected DBException mapHttpError(int statusCode, String body) {
+      if (statusCode == 400) {
+         // 400 carries the Responses->Chat fallback detection, keep the stock handling
+         return super.mapHttpError(statusCode, body);
+      }
+      // keep the status code and the full provider payload instead of just error.message
+      return new AIProviderHttpException(statusCode, body);
+   }
+
    public EmbeddingObjectList embedTexts(DBRProgressMonitor monitor, List<String> texts, String model, int dimension) throws DBException {
       CreateEmbeddings createEmbeddingsDto = new CreateEmbeddings(texts, model, dimension, CreateEmbeddings.Encoding.FLOAT);
       HttpRequest request = HttpRequest.newBuilder()

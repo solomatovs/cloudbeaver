@@ -48,18 +48,36 @@ public class ListTableNamesFunction implements AIFunction {
 
             if (!(container instanceof DBSObjectContainer targetContainer)) {
                throw new DBException("Table container not found in the database");
-            } else if (!DBSEntity.class.isAssignableFrom(targetContainer.getPrimaryChildType(context.getMonitor()))) {
-               throw new DBException("Container '" + targetContainer.getName() + "' doesn't support tables");
             } else if (!AIUtils.isObjectInScope(aiDatabaseContext, executionContext, targetContainer)) {
                throw new DBException("Container '" + targetContainer.getName() + "' is not in scope. Access restricted.");
             } else {
                Map<DBSEntityType, List<DBSEntity>> entities = new LinkedHashMap<>();
-
-               for (DBSObject child : CommonUtils.safeCollection(targetContainer.getChildren(context.getMonitor()))) {
-                  if (child instanceof DBSEntity) {
-                     DBSEntity entity = (DBSEntity)child;
-                     if (AIUtils.isObjectInScope(aiDatabaseContext, executionContext, child)) {
-                        entities.computeIfAbsent(entity.getEntityType(), dbsEntityType -> new ArrayList<>()).add(entity);
+               Class<? extends DBSObject> childType = targetContainer.getPrimaryChildType(context.getMonitor());
+               if (DBSEntity.class.isAssignableFrom(childType)) {
+                  for (DBSObject child : CommonUtils.safeCollection(targetContainer.getChildren(context.getMonitor()))) {
+                     if (child instanceof DBSEntity) {
+                        DBSEntity entity = (DBSEntity)child;
+                        if (AIUtils.isObjectInScope(aiDatabaseContext, executionContext, child)) {
+                           entities.computeIfAbsent(entity.getEntityType(), dbsEntityType -> new ArrayList<>()).add(entity);
+                        }
+                     }
+                  }
+               } else if (DBSObjectContainer.class.isAssignableFrom(childType)) {
+                  for (DBSObject child : CommonUtils.safeCollection(targetContainer.getChildren(context.getMonitor()))) {
+                     if (!(child instanceof DBSObjectContainer childContainer)) {
+                        continue;
+                     }
+                     if (!AIUtils.isObjectInScope(aiDatabaseContext, executionContext, child)) {
+                        continue;
+                     }
+                     Class<? extends DBSObject> subChildType = childContainer.getPrimaryChildType(context.getMonitor());
+                     if (!DBSEntity.class.isAssignableFrom(subChildType)) {
+                        continue;
+                     }
+                     for (DBSObject entity : CommonUtils.safeCollection(childContainer.getChildren(context.getMonitor()))) {
+                        if (entity instanceof DBSEntity e && AIUtils.isObjectInScope(aiDatabaseContext, executionContext, entity)) {
+                           entities.computeIfAbsent(e.getEntityType(), dbsEntityType -> new ArrayList<>()).add(e);
+                        }
                      }
                   }
                }

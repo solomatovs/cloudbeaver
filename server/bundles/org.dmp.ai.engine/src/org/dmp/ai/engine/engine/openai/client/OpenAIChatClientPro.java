@@ -11,6 +11,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.io.IOException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.time.Duration;
@@ -18,6 +19,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
@@ -33,6 +37,7 @@ import org.jkiss.dbeaver.model.ai.engine.openai.dto.OAITool;
 import org.jkiss.dbeaver.model.ai.engine.openai.dto.OAIToolParameters;
 import org.jkiss.dbeaver.model.ai.utils.AIHttpUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
 
 /**
@@ -53,6 +58,11 @@ public class OpenAIChatClientPro extends OpenAIClientPro {
     private static final Duration STREAM_TIMEOUT = Duration.ofSeconds(300);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(180);
 
+    /** Total number of attempts, including the first one. */
+    private static final int MAX_ATTEMPTS = 4;
+    /** Backoff before attempt N+1; the last value is reused if it runs out. */
+    private static final long[] RETRY_DELAYS_MS = {1000L, 3000L, 7000L};
+
     public OpenAIChatClientPro(@NotNull String baseUrl, @NotNull List<HttpRequestFilter> requestFilters) {
         super(baseUrl, requestFilters);
     }
@@ -63,13 +73,28 @@ public class OpenAIChatClientPro extends OpenAIClientPro {
         @NotNull DBRProgressMonitor monitor,
         @NotNull OAIResponsesRequest completionRequest
     ) throws DBException {
-        HttpRequest request = HttpRequest.newBuilder()
-            .uri(AIHttpUtils.resolve(baseUrl, "chat/completions"))
-            .POST(BodyPublishers.ofString(buildChatRequest(completionRequest, false)))
-            .timeout(REQUEST_TIMEOUT)
-            .build();
+        String payload = buildChatRequest(completionRequest, false);
+        String responseJson = null;
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(AIHttpUtils.resolve(baseUrl, "chat/completions"))
+                .POST(BodyPublishers.ofString(payload))
+                .timeout(REQUEST_TIMEOUT)
+                .build();
+            try {
+                responseJson = client.send(monitor, applyFilters(request));
+                break;
+            } catch (DBException e) {
+                if (attempt >= MAX_ATTEMPTS || monitor.isCanceled() || !isRetryable(e)) {
+                    throw e;
+                }
+                long delay = retryDelay(attempt);
+                log.warn("AI provider request failed (attempt " + attempt + " of " + MAX_ATTEMPTS
+                    + "), retrying in " + delay + "ms: " + e.getMessage());
+                RuntimeUtils.pause((int) delay);
+            }
+        }
 
-        String responseJson = client.send(monitor, applyFilters(request));
         JsonObject cc = JsonParser.parseString(responseJson).getAsJsonObject();
 
         List<OAIMessage> output = new ArrayList<>();
@@ -113,19 +138,107 @@ public class OpenAIChatClientPro extends OpenAIClientPro {
         @NotNull OAIResponsesRequest completionRequest,
         @NotNull AIEngineResponseConsumer listener
     ) throws DBException {
+        sendStreamAttempt(monitor, buildChatRequest(completionRequest, true), listener, 1);
+    }
+
+    /**
+     * Sends one streaming attempt and, on a transient failure, reschedules itself with a backoff.
+     * <p>
+     * Retrying is only safe while nothing has been emitted downstream yet: a provider HTTP error is
+     * detected from the status code before the body is consumed, so a retry cannot duplicate content.
+     * Once the consumer has forwarded a chunk the error is reported as is.
+     */
+    private void sendStreamAttempt(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull String payload,
+        @NotNull AIEngineResponseConsumer listener,
+        int attempt
+    ) throws DBException {
         HttpRequest request = HttpRequest.newBuilder()
             .uri(AIHttpUtils.resolve(baseUrl, "chat/completions"))
-            .POST(BodyPublishers.ofString(buildChatRequest(completionRequest, true)))
+            .POST(BodyPublishers.ofString(payload))
             .timeout(STREAM_TIMEOUT)
             .build();
 
         HttpRequest modifiedRequest = applyFilters(request);
         ChatStreamConsumer consumer = new ChatStreamConsumer(listener);
+        // MonitoredHttpClient runs the completion handler even after the error handler, so a
+        // scheduled retry has to suppress it — otherwise the block is closed before the retry answers
+        AtomicBoolean retryScheduled = new AtomicBoolean();
         // flush any buffered tool calls before completeBlock, so downstream sees them
-        client.sendAsync(modifiedRequest, consumer, listener::error, () -> {
+        client.sendAsync(modifiedRequest, consumer, error -> {
+            // never let this handler throw: the caller only learns the stream is over through the
+            // listener, so an escaping exception would hang the chat waiting for a response forever
+            try {
+                if (consumer.hasEmitted() || attempt >= MAX_ATTEMPTS || isCancelled(monitor) || !isRetryable(error)) {
+                    listener.error(error);
+                    return;
+                }
+                long delay = retryDelay(attempt);
+                log.warn("AI provider stream failed (attempt " + attempt + " of " + MAX_ATTEMPTS
+                    + "), retrying in " + delay + "ms: " + error.getMessage());
+                retryScheduled.set(true);
+                CompletableFuture.runAsync(
+                    () -> {
+                        try {
+                            sendStreamAttempt(monitor, payload, listener, attempt + 1);
+                        } catch (Throwable e) {
+                            listener.error(e);
+                        }
+                    },
+                    CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS)
+                );
+            } catch (Throwable e) {
+                log.error("Error handling AI provider stream failure", e);
+                listener.error(error);
+            }
+        }, () -> {
+            if (retryScheduled.get()) {
+                return;
+            }
             consumer.finish();
             listener.completeBlock();
         });
+    }
+
+    /** Cancellation check that never throws: it is called from async callbacks where nothing catches. */
+    private static boolean isCancelled(@NotNull DBRProgressMonitor monitor) {
+        try {
+            return monitor.isCanceled();
+        } catch (Throwable e) {
+            log.debug("Cannot check monitor cancellation state: " + e.getMessage());
+            return false;
+        }
+    }
+
+    private static long retryDelay(int attempt) {
+        return RETRY_DELAYS_MS[Math.min(attempt - 1, RETRY_DELAYS_MS.length - 1)];
+    }
+
+    /**
+     * Transient provider/network failures: retryable HTTP statuses and dropped or timed out connections.
+     */
+    private static boolean isRetryable(@NotNull Throwable error) {
+        for (Throwable e = error; e != null; e = e.getCause()) {
+            if (e instanceof AIProviderHttpException providerError) {
+                return providerError.isRetryable();
+            }
+            if (e instanceof IOException) {
+                return true;
+            }
+            if (e.getCause() == e) {
+                break;
+            }
+        }
+        return false;
+    }
+
+    @NotNull
+    @Override
+    protected DBException mapHttpError(int statusCode, @NotNull String body) {
+        // keep the status code and the full provider payload instead of just error.message
+        log.debug("AI provider request failed: " + statusCode + ", " + body);
+        return new AIProviderHttpException(statusCode, body);
     }
 
     // ── Responses request → Chat Completions request ──────────────────────────
@@ -255,6 +368,7 @@ public class OpenAIChatClientPro extends OpenAIClientPro {
         private final AIEngineResponseConsumer listener;
         private final Map<Integer, ToolAccumulator> toolCalls = new LinkedHashMap<>();
         private boolean flushed;
+        private volatile boolean emitted;
 
         ChatStreamConsumer(@NotNull AIEngineResponseConsumer listener) {
             this.listener = listener;
@@ -312,12 +426,19 @@ public class OpenAIChatClientPro extends OpenAIClientPro {
             }
             String reasoning = asString(delta, "reasoning_content");
             if (!CommonUtils.isEmpty(reasoning)) {
+                emitted = true;
                 listener.nextChunk(AIEngineResponseChunk.ofReasoning(reasoning));
             }
             String content = asString(delta, "content");
             if (!CommonUtils.isEmpty(content)) {
+                emitted = true;
                 listener.nextChunk(new AIEngineResponseChunk(List.of(content)));
             }
+        }
+
+        /** Whether anything was already forwarded downstream, which makes a retry unsafe. */
+        boolean hasEmitted() {
+            return emitted || !toolCalls.isEmpty();
         }
 
         /** Emit the buffered tool calls as function-call chunks. Called once, before completeBlock. */
