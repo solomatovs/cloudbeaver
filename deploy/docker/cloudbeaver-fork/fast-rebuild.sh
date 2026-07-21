@@ -1,22 +1,23 @@
 #!/bin/bash
-# Fast iteration for the kerberos bundle ONLY — no full image rebuild.
+# Fast iteration for a single bundle — no full image rebuild.
 #
-# Compiles src/ of org.dmp.service.kerberos.auth against the already-built
+# Compiles src/ of the bundle (default org.dmp.db.krb5) against the already-built
 # platform jars INSIDE the running `dbeaver` container (its JDK 21 + /opt/cloudbeaver
 # plugins as classpath), repackages the bundle jar in place, and restarts the container.
 # ~15s vs ~2-3 min for `./build.sh`.
 #
-# Use this while iterating on kerberos Java code. It does NOT pick up changes to
+# Use this while iterating on bundle Java code. It does NOT pick up changes to
 # plugin.xml/MANIFEST wiring reliably (OSGi metadata is baked at image build) — for those,
 # or before declaring a phase done, run the authoritative ./build.sh.
 #
 # Usage:
 #   ./fast-rebuild.sh              # compile, swap, restart, wait for :8978
 #   ./fast-rebuild.sh --no-restart # just swap the jar (restart yourself)
+#   BUNDLE=org.dmp.service.ai ./fast-rebuild.sh
 set -Eeuo pipefail
 
 CONTAINER="${CONTAINER:-dbeaver}"
-BUNDLE="org.dmp.service.kerberos.auth"
+BUNDLE="${BUNDLE:-org.dmp.db.krb5}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CB_ROOT="$(cd "$HERE/../../.." && pwd)"
 SRC_DIR="$CB_ROOT/server/bundles/$BUNDLE"
@@ -29,9 +30,11 @@ docker exec "$CONTAINER" rm -rf /tmp/kb-build
 docker exec "$CONTAINER" mkdir -p /tmp/kb-build/src /tmp/kb-build/out
 docker cp "$SRC_DIR/src/." "$CONTAINER:/tmp/kb-build/src/"
 docker cp "$SRC_DIR/META-INF" "$CONTAINER:/tmp/kb-build/META-INF"
-docker cp "$SRC_DIR/OSGI-INF" "$CONTAINER:/tmp/kb-build/OSGI-INF"
-docker cp "$SRC_DIR/icons" "$CONTAINER:/tmp/kb-build/icons"
-docker cp "$SRC_DIR/plugin.xml" "$CONTAINER:/tmp/kb-build/plugin.xml"
+for extra in OSGI-INF icons plugin.xml; do
+  if [ -e "$SRC_DIR/$extra" ]; then
+    docker cp "$SRC_DIR/$extra" "$CONTAINER:/tmp/kb-build/$extra"
+  fi
+done
 
 echo "==> Compiling in-container against the platform classpath"
 docker exec "$CONTAINER" bash -c '
@@ -51,7 +54,9 @@ docker exec "$CONTAINER" bash -c '
   JAR=$(ls /opt/cloudbeaver/server/plugins/'"$BUNDLE"'_*.jar)
   cd /tmp/kb-build
   # refresh compiled classes and resources inside the existing jar (keeps OSGi metadata)
-  cp -r META-INF OSGI-INF icons plugin.xml out/
+  for extra in META-INF OSGI-INF icons plugin.xml; do
+    if [ -e "$extra" ]; then cp -r "$extra" out/; fi
+  done
   cd out
   jar uf "$JAR" $(find . -type f | sed "s#^\./##")
   echo "   updated $JAR"

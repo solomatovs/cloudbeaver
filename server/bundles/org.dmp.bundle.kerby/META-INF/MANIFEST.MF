@@ -1,0 +1,29 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-SymbolicName: org.dmp.bundle.kerby;singleton:=true
+Bundle-Version: 2.0.3.qualifier
+Bundle-Name: DMP Bundle - Apache Kerby
+Bundle-Vendor: DBeaver Corp
+Bundle-ActivationPolicy: lazy
+Eclipse-BundleShape: dir
+Bundle-ClassPath: lib/kerby-config-2.0.0.jar,lib/kerby-util-2.0.0.jar,
+ lib/token-provider-2.0.0.jar,lib/kerb-common-2.0.0.jar,lib/kerby-pkix-2.0
+ .0.jar,lib/kerb-client-2.0.0.jar,lib/kerby-asn1-2.0.0.jar,lib/kerb-cryp
+ to-2.0.0.jar,lib/kerb-util-2.0.0.jar,lib/kerb-core-2.0.0.jar
+Export-Package: org.apache.kerby.kerberos.kerb,
+ org.apache.kerby.kerberos.kerb.auth,
+ org.apache.kerby.kerberos.kerb.ccache,
+ org.apache.kerby.kerberos.kerb.client,
+ org.apache.kerby.kerberos.kerb.client.jaas,
+ org.apache.kerby.kerberos.kerb.common,
+ org.apache.kerby.kerberos.kerb.crypto,
+ org.apache.kerby.kerberos.kerb.keytab,
+ org.apache.kerby.kerberos.kerb.preauth,
+ org.apache.kerby.kerberos.kerb.provider,
+ org.apache.kerby.kerberos.kerb.request,
+ org.apache.kerby.kerberos.kerb.response,
+ org.apache.kerby.kerberos.kerb.transport,
+ org.apache.kerby.kerberos.kerb.type,
+ org.apache.kerby.kerberos.kerb.type.ticket
+Import-Package: org.slf4j
+Require-Capability: osgi.ee;filter:="(&(osgi.ee=JavaSE)(version=1.8))"

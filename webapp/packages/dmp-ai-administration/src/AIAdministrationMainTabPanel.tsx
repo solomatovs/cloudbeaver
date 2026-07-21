@@ -15,6 +15,7 @@ import {
   Form,
   Group,
   GroupTitle,
+  InputField,
   Loader,
   ObjectPropertyInfoForm,
   s,
@@ -66,7 +67,6 @@ export const AIAdministrationMainTabPanel: TabContainerPanelComponent<Administra
   const engineName = activeEngine?.name ?? '';
 
   const modelProperty = formState.engineProperties.find(property => property.id === MODEL_PROPERTY_ID);
-  const modelValues = [...(modelProperty?.validValues ?? [])].map(String).sort();
   const engineProperties = formState.engineProperties.filter(property => property.id !== MODEL_PROPERTY_ID);
 
   const changed = formState.isChanged;
@@ -138,18 +138,13 @@ export const AIAdministrationMainTabPanel: TabContainerPanelComponent<Administra
               <Group gap overflow>
                 <GroupTitle>{translate('plugin_ai_administration_engine_properties_group_title')}</GroupTitle>
                 {modelProperty && (
-                  <Combobox
-                    allowCustomValue
+                  <InputField
                     required
                     value={String(formState.state.engineProperties[MODEL_PROPERTY_ID] ?? '')}
-                    items={modelValues}
-                    keySelector={model => model}
-                    valueSelector={model => model}
-                    onSelect={model => formState.setEngineProperty(MODEL_PROPERTY_ID, model)}
-                    onChange={model => formState.setEngineProperty(MODEL_PROPERTY_ID, model ?? '')}
+                    onChange={model => formState.setEngineProperty(MODEL_PROPERTY_ID, model)}
                   >
                     {translate('plugin_ai_administration_model_label')}
-                  </Combobox>
+                  </InputField>
                 )}
                 <ObjectPropertyInfoForm properties={engineProperties} state={formState.state.engineProperties} canShowPassword hideEmptyPlaceholder />
               </Group>

@@ -66,7 +66,13 @@ export class AiSettingsFormState {
   }
 
   get isValid(): boolean {
-    return this.languageValidationError === null && this.state.activeEngineId.length > 0;
+    return this.languageValidationError === null && this.state.activeEngineId.length > 0 && this.isModelValid;
+  }
+
+  /** The model is entered manually, so require a non-empty value when the engine declares a `model` property. */
+  private get isModelValid(): boolean {
+    const hasModelProperty = this.engineProperties.some(property => property.id === 'model');
+    return !hasModelProperty || String(this.state.engineProperties['model'] ?? '').trim().length > 0;
   }
 
   get isChanged(): boolean {

@@ -42,13 +42,15 @@
 
     <plugin id="io.cloudbeaver.service.security" version="0.0.0"/>
     <plugin id="io.cloudbeaver.service.ldap.auth" version="0.0.0"/>
-    <plugin id="org.dmp.service.kerberos.auth" version="0.0.0"/>
     <plugin id="org.dmp.service.rp.sso" version="0.0.0"/>
 
     <!-- DMP AI extensions -->
     <plugin id="org.dmp.bundle.jackson" version="0.0.0" unpack="false"/>
     <plugin id="org.dmp.bundle.reactor" version="0.0.0" unpack="false"/>
     <plugin id="org.dmp.bundle.mcp" version="0.0.0" unpack="false"/>
+    <plugin id="org.dmp.bundle.kerby" version="0.0.0" unpack="false"/>
+    <plugin id="org.dmp.db.krb5" version="0.0.0"/>
+    <plugin id="org.dmp.service.krb5.sso" version="0.0.0"/>
     <plugin id="org.dmp.ai.rag" version="0.0.0"/>
     <plugin id="org.dmp.ai.mcp" version="0.0.0"/>
     <plugin id="org.dmp.ai.engine" version="0.0.0"/>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd"
+         xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+    <modelVersion>4.0.0</modelVersion>
+    <parent><groupId>io.cloudbeaver</groupId><artifactId>bundles</artifactId><version>1.0.0-SNAPSHOT</version><relativePath>../</relativePath></parent>
+    <artifactId>org.dmp.bundle.kerby</artifactId>
+    <version>2.0.3-SNAPSHOT</version>
+    <packaging>eclipse-plugin</packaging>
+
+    <!-- Apache Kerby (ASL-2.0) is pulled from Maven Central at build time into lib/
+         (lib/ is gitignored — no binaries in the repo). Versions mirror the EE bundle
+         org.jkiss.bundle.kerby_2.0.3 (Kerby 2.0.0 jars). -->
+    <properties>
+        <kerby.version>2.0.0</kerby.version>
+    </properties>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-kerby-libs</id>
+                        <phase>initialize</phase>
+                        <goals><goal>copy</goal></goals>
+                        <configuration>
+                            <outputDirectory>${project.basedir}/lib</outputDirectory>
+                            <overWriteIfNewer>false</overWriteIfNewer>
+                            <artifactItems>
+                                <artifactItem><groupId>org.apache.kerby</groupId><artifactId>kerb-client</artifactId><version>${kerby.version}</version></artifactItem>
+                                <artifactItem><groupId>org.apache.kerby</groupId><artifactId>kerb-common</artifactId><version>${kerby.version}</version></artifactItem>
+                                <artifactItem><groupId>org.apache.kerby</groupId><artifactId>kerb-core</artifactId><version>${kerby.version}</version></artifactItem>
+                                <artifactItem><groupId>org.apache.kerby</groupId><artifactId>kerb-crypto</artifactId><version>${kerby.version}</version></artifactItem>
+                                <artifactItem><groupId>org.apache.kerby</groupId><artifactId>kerb-util</artifactId><version>${kerby.version}</version></artifactItem>
+                                <artifactItem><groupId>org.apache.kerby</groupId><artifactId>kerby-asn1</artifactId><version>${kerby.version}</version></artifactItem>
+                                <artifactItem><groupId>org.apache.kerby</groupId><artifactId>kerby-config</artifactId><version>${kerby.version}</version></artifactItem>
+                                <artifactItem><groupId>org.apache.kerby</groupId><artifactId>kerby-pkix</artifactId><version>${kerby.version}</version></artifactItem>
+                                <artifactItem><groupId>org.apache.kerby</groupId><artifactId>kerby-util</artifactId><version>${kerby.version}</version></artifactItem>
+                                <artifactItem><groupId>org.apache.kerby</groupId><artifactId>token-provider</artifactId><version>${kerby.version}</version></artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

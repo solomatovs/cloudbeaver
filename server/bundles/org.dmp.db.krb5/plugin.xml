@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+    <extension point="org.jkiss.dbeaver.dataSourceAuth">
+        <!-- Universal Kerberos model - available for any driver with krb5.enabled parameter -->
+        <authModel id="krb5" label="%meta.org.dmp.db.krb5.AuthModelKerberos.label" description="%meta.org.dmp.db.krb5.AuthModelKerberos.description" class="org.dmp.db.krb5.AuthModelKerberos">
+            <datasource if="object.getDriverParameter('krb5.enabled')"/>
+        </authModel>
+
+        <!-- PostgreSQL / Greenplum specific Kerberos model -->
+        <authModel id="postgresql_krb5" label="%meta.org.dmp.db.krb5.postgresql.PostgreSQLAuthModelKerberos.label" description="%meta.org.dmp.db.krb5.postgresql.PostgreSQLAuthModelKerberos.description" class="org.dmp.db.krb5.postgresql.PostgreSQLAuthModelKerberos">
+            <datasource id="postgresql"/>
+            <datasource id="greenplum"/>
+        </authModel>
+
+        <!-- Oracle specific Kerberos model -->
+        <authModel id="oracle_krb5" label="%meta.org.dmp.db.krb5.oracle.OracleAuthModelKerberos.label" description="%meta.org.dmp.db.krb5.oracle.OracleAuthModelKerberos.description" class="org.dmp.db.krb5.oracle.OracleAuthModelKerberos">
+            <datasource id="oracle"/>
+        </authModel>
+
+        <!--
+          SQL Server Kerberos model.
+          EE marks it desktop="true" and binds it to the EE-only provider "sqlserver-ee", so in
+          EE web it is never selectable. We drop desktop="true" on purpose: the web filter
+          (WebDatabaseDriverInfo.getApplicableAuthModels) removes desktop models from the
+          connection form, and the model works fine over the web path.
+        -->
+        <authModel id="sqlserver_kerberos" label="%meta.org.dmp.db.krb5.mssql.SQLServerAuthModelKerberos.label" description="%meta.org.dmp.db.krb5.mssql.SQLServerAuthModelKerberos.description" class="org.dmp.db.krb5.mssql.SQLServerAuthModelKerberos">
+            <datasource id="sqlserver" if="object.getDriverParameter('jtds') == null"/>
+        </authModel>
+
+        <!-- ClickHouse Kerberos model (no EE counterpart; SPNEGO over the HTTP interface) -->
+        <authModel id="clickhouse_krb5" label="%meta.org.dmp.db.krb5.clickhouse.ClickHouseAuthModelKerberos.label" description="%meta.org.dmp.db.krb5.clickhouse.ClickHouseAuthModelKerberos.description" class="org.dmp.db.krb5.clickhouse.ClickHouseAuthModelKerberos">
+            <datasource id="clickhouse"/>
+        </authModel>
+
+        <!-- Trino Kerberos model -->
+        <authModel id="trino_krb5" label="%meta.org.dmp.db.krb5.trino.TrinoAuthModelKerberos.label" description="%meta.org.dmp.db.krb5.trino.TrinoAuthModelKerberos.description" class="org.dmp.db.krb5.trino.TrinoAuthModelKerberos">
+            <datasource driver="trino_jdbc"/>
+        </authModel>
+
+        <!-- PrestoDB Kerberos model: own EE class, user comes from credentials -->
+        <authModel id="prestodb_krb5" label="%meta.org.dmp.db.krb5.trino.PrestoDBAuthModelKerberos.label" description="%meta.org.dmp.db.krb5.trino.PrestoDBAuthModelKerberos.description" class="org.dmp.db.krb5.trino.PrestoDBAuthModelKerberos">
+            <datasource driver="presto_jdbc"/>
+        </authModel>
+
+        <!-- PrestoSQL Kerberos model: EE uses the same class as Trino -->
+        <authModel id="prestosql_krb5" label="%meta.org.dmp.db.krb5.trino.PrestoSQLAuthModelKerberos.label" description="%meta.org.dmp.db.krb5.trino.PrestoSQLAuthModelKerberos.description" class="org.dmp.db.krb5.trino.TrinoAuthModelKerberos">
+            <datasource driver="prestosql_jdbc"/>
+        </authModel>
+    </extension>
+</plugin>
