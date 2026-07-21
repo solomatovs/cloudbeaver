@@ -70,6 +70,15 @@ public class ClickHouseAuthModelKerberos extends AuthModelKerberos {
         // server rejects that combined with an Authorization header.
         connProperties.setProperty("http_use_basic_auth", "true");
         connProperties.setProperty("ssl", "true");
+        // Compensates for the v1 fallback above. DBeaver's ClickhouseDataSource.isOmitCatalog()
+        // returns true for drivers 0.8+, i.e. it never asks for catalogs and expects databases to
+        // arrive as schemas — the v2 layout. The v1 client defaults to databaseTerm=catalog, so
+        // getSchemas() answers with an empty result set without even reaching the server: no
+        // catalogs, no schemas, and the whole metadata model collapses into a container named
+        // after the connection ("... WHERE database = 'ClickHouse Kerberos (ch01)'"). SQL still
+        // runs, but anything resolving names through the model - the navigator tree, AI functions
+        // - sees a database without tables.
+        connProperties.setProperty("databaseTerm", "schema");
         // A user name would make the driver send a Basic challenge response, and the JDK never
         // falls through to Negotiate after that.
         connProperties.remove("user");

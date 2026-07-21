@@ -40,7 +40,9 @@ echo "==> Compiling in-container against the platform classpath"
 docker exec "$CONTAINER" bash -c '
   set -e
   cd /tmp/kb-build
-  CP=$(printf "%s:" /opt/cloudbeaver/server/plugins/*.jar)
+  # Plain bundle jars, plus the nested libs of exploded bundles (org.dmp.bundle.kerby ships
+  # the Apache Kerby jars under lib/ and would otherwise be missing from the classpath).
+  CP=$(printf "%s:" /opt/cloudbeaver/server/plugins/*.jar /opt/cloudbeaver/server/plugins/*/lib/*.jar)
   find src -name "*.java" > sources.txt
   javac -encoding UTF-8 -source 21 -target 21 \
     --add-exports jdk.security.jgss/com.sun.security.jgss=ALL-UNNAMED \
