@@ -67,7 +67,13 @@ export const FunctionResult = observer<Props>(function FunctionResult({ message 
 
   async function execute() {
     try {
-      await aiFunctionsService.executeFunction(functionName ?? '', value);
+      // the ACTION result carries the (transformed) parameters, but fall back to the raw
+      // call arguments when the server returns an empty/plain value
+      const args = { ...((functionCall?.arguments ?? {}) as Record<string, any>), ...value };
+
+      await aiFunctionsService.executeFunction(functionName ?? '', args, {
+        connectionKey: aiChatConversationsResource.get(message.conversationId)?.dataSourceId,
+      });
     } catch (exception: any) {
       notificationService.logException(exception, 'plugin_ai_chat_function_execution_fail');
     }
