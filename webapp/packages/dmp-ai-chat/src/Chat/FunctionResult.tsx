@@ -6,7 +6,7 @@
  */
 import { observer } from 'mobx-react-lite';
 
-import { Button, Container, s, useResource, useS, useTranslate } from '@cloudbeaver/core-blocks';
+import { Container, Link, s, useResource, useS, useTranslate } from '@cloudbeaver/core-blocks';
 import { useService } from '@cloudbeaver/core-di';
 import { NotificationService } from '@cloudbeaver/core-events';
 import { AiFunctionType } from '@cloudbeaver/core-sdk';
@@ -14,7 +14,7 @@ import { AiFunctionType } from '@cloudbeaver/core-sdk';
 import { AiChatConversationsResource } from '../AiChatConversationsResource.js';
 import { AiChatMessagesResource } from '../AiChatMessagesResource.js';
 import { AiFunctionsResource } from '../AiFunctionsResource.js';
-import { AiFunctionsService } from '../AiFunctionsService.js';
+import { AiFunctionsService, isKnownAiFunction, validateAiFunctionParams } from '../AiFunctionsService.js';
 import type { IAiChatMessage } from '../types.js';
 import { FunctionCallDetails } from './FunctionCallDetails.js';
 import { FunctionCallRow } from './FunctionCallRow.js';
@@ -24,7 +24,16 @@ interface Props {
   message: IAiChatMessage;
 }
 
+/**
+ * EE falls back to the raw function name when the parameters do not match the function
+ * schema, so `plugin_ai_chat_action_unknown` is only reachable for a known function id
+ * that has no label branch.
+ */
 function getActionLabel(translate: (key: string, ...args: any[]) => string, functionName?: string, params?: Record<string, any>): string {
+  if (!functionName || !isKnownAiFunction(functionName) || !validateAiFunctionParams(functionName, params)) {
+    return functionName ?? translate('plugin_ai_chat_action_unknown');
+  }
+
   switch (functionName) {
     case 'db_openTableDataEditor':
       return `${translate('ui_open')} "${params?.['objectName'] ?? ''}"`;
@@ -65,18 +74,31 @@ export const FunctionResult = observer<Props>(function FunctionResult({ message 
   const isLast = messages[messages.length - 1]?.id === message.id;
   const running = isLast && (aiChatConversationsResource.get(message.conversationId)?.waitingForResponse ?? false);
 
+  // EE passes functionResult.value as is (the server returns the transformed call arguments there).
+  // Unlike EE the call is awaited, so a failed navigation surfaces as a notification instead of an
+  // unhandled rejection — the only intentional deviation from the EE behaviour here.
   async function execute() {
     try {
-      // the ACTION result carries the (transformed) parameters, but fall back to the raw
-      // call arguments when the server returns an empty/plain value
-      const args = { ...((functionCall?.arguments ?? {}) as Record<string, any>), ...value };
-
-      await aiFunctionsService.executeFunction(functionName ?? '', args, {
-        connectionKey: aiChatConversationsResource.get(message.conversationId)?.dataSourceId,
-      });
+      await aiFunctionsService.executeFunction(functionName ?? '', value);
     } catch (exception: any) {
       notificationService.logException(exception, 'plugin_ai_chat_function_execution_fail');
     }
+  }
+
+  // ACTION result is a bare link, without the "✓ <name>" row and the details card — EE markup is
+  // `div.tw:overflow-x-auto.tw:my-2 > Link.tw:max-w-max`. The wrapper is a core-blocks Container
+  // with `keepSize`, because the message list is a vertical Container and forces
+  // `flex-basis: 0 !important` on every child; with `overflow-x: auto` that collapses the block
+  // to zero height (automatic minimum size does not apply to a scroll container). `keepSize` is
+  // the framework's own opt-out (`.vertical > .keepSize { flex-basis: auto !important }`).
+  if (isAction) {
+    return (
+      <Container keepSize className="tw:overflow-x-auto tw:my-2">
+        <Link className="tw:max-w-max" onClick={execute}>
+          {getActionLabel(translate, functionName, value)}
+        </Link>
+      </Container>
+    );
   }
 
   const hasDetails = functionCall || functionResult;
@@ -94,15 +116,7 @@ export const FunctionResult = observer<Props>(function FunctionResult({ message 
             <div className={s(styles, { section: true })}>
               {functionCall ? <div className={s(styles, { separator: true })} /> : null}
               <div className={s(styles, { sectionTitle: true })}>{translate('plugin_ai_chat_function_result')}</div>
-              {isAction ? (
-                <Container keepSize noWrap>
-                  <Button size="small" variant="secondary" loader onClick={execute}>
-                    {getActionLabel(translate, functionName, value)}
-                  </Button>
-                </Container>
-              ) : (
-                <pre className={s(styles, { value: true })}>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre>
-              )}
+              <pre className={s(styles, { value: true })}>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre>
             </div>
           ) : null}
         </div>

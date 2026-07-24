@@ -55,6 +55,8 @@
     <plugin id="org.dmp.ai.mcp" version="0.0.0"/>
     <plugin id="org.dmp.ai.engine" version="0.0.0"/>
     <plugin id="org.dmp.service.ai" version="0.0.0"/>
+    <plugin id="org.dmp.sm.permissions" version="0.0.0"/>
+    <plugin id="org.dmp.service.permissions" version="0.0.0"/>
 
     <!-- Extra plugins -->
     <plugin id="org.jkiss.dbeaver.data.office" version="0.0.0"/>

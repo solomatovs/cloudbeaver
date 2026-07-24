@@ -1,0 +1,15 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: DMP Service - Global Permissions (port of io.cloudbeaver.service.permissions)
+Bundle-Vendor: DMP
+Bundle-SymbolicName: org.dmp.service.permissions;singleton:=true
+Bundle-Version: 1.0.0.qualifier
+Bundle-Release-Date: 20260721
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-ActivationPolicy: lazy
+Require-Bundle: org.jkiss.dbeaver.model;visibility:=reexport,
+ io.cloudbeaver.model,
+ io.cloudbeaver.server,
+ org.dmp.sm.permissions
+Export-Package: org.dmp.service.permissions
+Automatic-Module-Name: org.dmp.service.permissions

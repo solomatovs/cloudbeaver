@@ -1,0 +1,8 @@
+mutation dmpSetPermissionsDefaults($permissions: [SMGlobalPermissionGrantInput!]!) {
+  result: permissionsSetDefaults(permissions: $permissions) {
+    permission {
+      id
+      enabled
+    }
+  }
+}

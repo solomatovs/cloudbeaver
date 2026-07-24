@@ -1,0 +1,8 @@
+query dmpGetPermissionsDefaultsState {
+  permissions: permissionsDefaultsState {
+    permission {
+      id
+      enabled
+    }
+  }
+}

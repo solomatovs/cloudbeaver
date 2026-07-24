@@ -1,0 +1,15 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: DMP Global Permissions (port of com.dbeaver.model sm.permissions)
+Bundle-Vendor: DMP
+Bundle-SymbolicName: org.dmp.sm.permissions;singleton:=true
+Bundle-Version: 1.0.0.qualifier
+Bundle-Release-Date: 20260721
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-ActivationPolicy: lazy
+Require-Bundle: org.jkiss.dbeaver.model;visibility:=reexport,
+ org.jkiss.dbeaver.model.sm,
+ org.jkiss.dbeaver.model.jdbc
+Bundle-Localization: OSGI-INF/l10n/bundle
+Export-Package: org.dmp.sm.permissions
+Automatic-Module-Name: org.dmp.sm.permissions

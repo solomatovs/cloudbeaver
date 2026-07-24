@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin>
+
+    <extension point="io.cloudbeaver.service">
+        <service id="global-permissions"
+                 label="Global permissions service"
+                 description="Global permissions services"
+                 class="org.dmp.service.permissions.DmpWebServiceBindingPermissions"/>
+    </extension>
+
+</plugin>

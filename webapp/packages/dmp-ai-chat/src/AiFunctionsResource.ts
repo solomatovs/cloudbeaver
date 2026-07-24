@@ -29,7 +29,8 @@ export class AiFunctionsResource extends CachedDataResource<IAiFunction[]> {
   }
 
   getFunction(name: string): IAiFunction | undefined {
-    return this.data.find(fn => fn.id === name || fn.name === name);
+    // matched by id only — same as EE (the id is what function calls carry)
+    return this.data.find(fn => fn.id === name);
   }
 
   isSystemFunction(name: string): boolean {

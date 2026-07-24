@@ -1,0 +1,16 @@
+query dmpGetPermissionsDefaults {
+  settings: permissionsDefaults {
+    groups {
+      id
+      displayName
+    }
+    settings {
+      id
+      displayName
+      description
+      category
+      scopes
+      defaultValue
+    }
+  }
+}

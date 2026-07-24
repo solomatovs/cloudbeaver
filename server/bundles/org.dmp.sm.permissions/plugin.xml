@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<!--
+  DMP Global Permissions (port of EE com.dbeaver.model + io.cloudbeaver.model.ee).
+  Extension point is a port of com.dbeaver.sm.permission; the five permissions are
+  declared verbatim from io.cloudbeaver.model.ee/plugin.xml.
+-->
+<plugin>
+    <extension-point id="org.dmp.sm.permission" name="SM Permission" schema="schema/org.dmp.sm.permission.exsd"/>
+
+    <extension point="org.dmp.sm.permission">
+        <propertyGroup id="sql" label="SQL">
+            <permission id="permission.sql.script.execution" label="%permission.sql.script.execution"
+                        type="boolean" scopes="user,team"
+                        description="%permission.sql.script.execution.description" enabledByDefault="true"/>
+        </propertyGroup>
+        <propertyGroup id="data-editor" label="Data Editor">
+            <permission id="permission.data-editor.import" label="%permission.data-editor.import"
+                        type="boolean" scopes="user,team"
+                        description="%permission.data-editor.import.description" enabledByDefault="true"/>
+            <permission id="permission.data-editor.copy" label="%permission.data-editor.copy"
+                        type="boolean" scopes="user,team"
+                        description="%permission.data-editor.copy.description" enabledByDefault="true"/>
+            <permission id="permission.data-editor.export" label="%permission.data-editor.export"
+                        type="boolean" scopes="user,team"
+                        description="%permission.data-editor.export.description" enabledByDefault="true"/>
+            <permission id="permission.data-editor.editing" label="%permission.data-editor.editing"
+                        type="boolean" scopes="user,team"
+                        description="%permission.data-editor.editing.description" enabledByDefault="true"/>
+        </propertyGroup>
+    </extension>
+</plugin>

@@ -41,6 +41,8 @@
         <module>org.dmp.ai.mcp</module>
         <module>org.dmp.ai.engine</module>
         <module>org.dmp.service.ai</module>
+        <module>org.dmp.sm.permissions</module>
+        <module>org.dmp.service.permissions</module>
 
         <module>io.cloudbeaver.resources.drivers.base</module>
 

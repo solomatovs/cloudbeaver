@@ -1,0 +1,12 @@
+query dmpGetPermissionsGrantedToSubject($subjectId: ID!) {
+  permissions: permissionsGrantedToSubject(subjectId: $subjectId) {
+    permission {
+      id
+      enabled
+    }
+    subject {
+      subjectId
+      subjectType
+    }
+  }
+}

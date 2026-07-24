@@ -1,0 +1,49 @@
+type SMGlobalPermissionState {
+    "Unique identifier of the permission"
+
+    id: ID! @since(version: "25.1.3")
+    "Indicates whether the permission is currently enabled or disabled"
+    enabled: Boolean! @since(version: "25.1.3")
+}
+
+type SMSubject {
+    "Unique ID of the subject"
+    subjectId: ID! @since(version: "25.1.3")
+    "Type: user or team"
+    subjectType: AdminSubjectType! @since(version: "25.1.3")
+}
+
+
+type SMGlobalPermissionGrant {
+    "Permission state"
+    permission: SMGlobalPermissionState! @since(version: "25.1.3")
+    """The subject to which this permission is granted.
+    May be null when used with defaults"""
+    subject: SMSubject @since(version: "25.1.3")
+}
+
+input SMGlobalPermissionGrantInput {
+    "Unique identifier of the permission"
+    id: ID! @since(version: "25.1.3")
+    "New permission state"
+    enabled: Boolean! @since(version: "25.1.3")
+}
+
+extend type Query {
+    "Returns global permission definitions and their default state"
+    permissionsDefaults: ProductSettings! @since(version: "25.1.3")
+    """
+    provides the actual default values (enabled/disabled) for global permissions that apply when a subject has no explicit override.
+    These values can be modified via the mutation permissionsSetDefaults
+    """
+    permissionsDefaultsState: [SMGlobalPermissionGrant!]! @since(version: "25.1.3")
+    "Returns the global permissions granted to the specified subject (user or team)"
+    permissionsGrantedToSubject(subjectId: ID!): [SMGlobalPermissionGrant!]! @since(version: "25.1.3")
+}
+
+extend type Mutation {
+    "Updates the default global permission values"
+    permissionsSetDefaults(permissions: [SMGlobalPermissionGrantInput!]!): [SMGlobalPermissionGrant!]! @since(version: "25.1.3")
+    "Overrides the default global permission state for a specific subject (user or team)"
+    permissionsGrantToSubject(subjectId: ID!, permissions: [SMGlobalPermissionGrantInput!]!): [SMGlobalPermissionGrant!]! @since(version: "25.1.3")
+}

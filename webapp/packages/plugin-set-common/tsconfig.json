@@ -125,6 +125,9 @@
       "path": "../dmp-identity-providers-administration"
     },
     {
+      "path": "../dmp-permissions-administration"
+    },
+    {
       "path": "../dmp-tools-and-mcp"
     },
     {

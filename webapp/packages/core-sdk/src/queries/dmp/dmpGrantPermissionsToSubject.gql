@@ -1,0 +1,12 @@
+mutation dmpGrantPermissionsToSubject($subjectId: ID!, $permissions: [SMGlobalPermissionGrantInput!]!) {
+  result: permissionsGrantToSubject(subjectId: $subjectId, permissions: $permissions) {
+    permission {
+      id
+      enabled
+    }
+    subject {
+      subjectId
+      subjectType
+    }
+  }
+}
