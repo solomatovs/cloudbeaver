@@ -1,4 +1,4 @@
-# CloudBeaver fork build (`cloudbeaver-fork`)
+# CloudBeaver fork build (`cloudbeaver-dmp`)
 
 Self-contained Docker build for **our fork** of CloudBeaver, including the forked
 DBeaver core (where the Kerberos plugins live). One command, only Docker required.
@@ -36,7 +36,7 @@ upstream's own build scripts, so the whole thing builds with `docker build`.
 ## Design rules (so upstream merges stay painless)
 
 1. **Everything is additive.** All files live under this new directory
-   (`deploy/docker/cloudbeaver-fork/`). No upstream file is modified, so
+   (`deploy/docker/cloudbeaver-dmp/`). No upstream file is modified, so
    `git merge upstream/devel` never conflicts on our build tooling.
 2. **We call upstream scripts, not copies.** The backend stage runs
    `deploy/build-backend.sh` verbatim. When upstream changes their build, the

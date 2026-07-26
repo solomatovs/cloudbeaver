@@ -14,6 +14,7 @@ import org.jkiss.dbeaver.model.ai.AIFunctionCall;
 import org.jkiss.dbeaver.model.ai.AIFunctionDescriptor;
 import org.jkiss.dbeaver.model.ai.AIFunctionParameter;
 import org.jkiss.dbeaver.model.ai.AIMessage;
+import org.jkiss.dbeaver.model.ai.registry.AISettingsUserContext;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.utils.CommonUtils;
 
@@ -23,15 +24,24 @@ public class AIFunctionCallConsumer implements Consumer<List<AIFunctionCall>> {
    private final AIChatResponseConsumer chatListener;
    private final AIChatConversation conversation;
    private final DBRProgressMonitor monitor;
+   // DMP: the consumer is created on a thread with the settings user bound, but accept()
+   // fires from streaming (reactor) threads — capture the user and re-bind it there so
+   // per-user AI settings resolve on conversation continuations after tool calls.
+   private final String settingsUserId;
 
    public AIFunctionCallConsumer(AIChatSession chatSession, AIChatResponseConsumer chatListener, AIChatConversation conversation, DBRProgressMonitor monitor) {
       this.chatSession = chatSession;
       this.chatListener = chatListener;
       this.conversation = conversation;
       this.monitor = monitor;
+      this.settingsUserId = AISettingsUserContext.getCurrentUserId();
    }
 
    public void accept(List<AIFunctionCall> aiFunctionCalls) {
+      AISettingsUserContext.withUser(this.settingsUserId, () -> this.doAccept(aiFunctionCalls));
+   }
+
+   private void doAccept(List<AIFunctionCall> aiFunctionCalls) {
       List<AIFunctionCall> validFunctionCalls = new ArrayList<>();
       List<AIFunctionCall> invalidFunctionCalls = new ArrayList<>();
 

@@ -95,6 +95,7 @@ import org.jkiss.dbeaver.model.ai.registry.AIEngineRegistry;
 import org.jkiss.dbeaver.model.ai.registry.AIPromptGeneratorDescriptor;
 import org.jkiss.dbeaver.model.ai.registry.AIPromptGeneratorRegistry;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.ai.registry.AISettingsUserContext;
 import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
@@ -529,8 +530,15 @@ public class WebServiceAI implements DBWServiceAI {
       this.validateAiPluginEnabled();
       AIToolboxManager toolboxManager = this.getToolboxManager(webSession);
       List<AIToolbox> toolboxes = toolboxManager.getAllToolboxes();
+      // The metadata executor threads are not user-bound: capture the current user and
+      // re-bind it there so per-user tools settings resolve correctly.
+      String settingsUserId = DmpAiUserContext.getCurrentUserId();
       List<WebAIToolboxInfo> servers = toolboxes.stream()
-         .map(toolbox -> CompletableFuture.supplyAsync(() -> WebAIToolboxInfo.fromToolbox(toolboxManager, toolbox), MCP_METADATA_EXECUTOR))
+         .map(toolbox -> CompletableFuture.supplyAsync(() -> {
+            WebAIToolboxInfo[] info = new WebAIToolboxInfo[1];
+            AISettingsUserContext.withUser(settingsUserId, () -> info[0] = WebAIToolboxInfo.fromToolbox(toolboxManager, toolbox));
+            return info[0];
+         }, MCP_METADATA_EXECUTOR))
          .map(CompletableFuture::join)
          .toList();
       boolean functionsEnabled = toolboxManager.getFunctionSettings().isFunctionsEnabled();

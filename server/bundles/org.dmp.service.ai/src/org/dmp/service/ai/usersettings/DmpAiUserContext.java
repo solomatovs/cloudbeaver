@@ -2,6 +2,7 @@ package org.dmp.service.ai.usersettings;
 
 import io.cloudbeaver.model.session.WebSession;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.ai.registry.AISettingsUserContext;
 
 import java.util.concurrent.Callable;
 
@@ -17,7 +18,8 @@ import java.util.concurrent.Callable;
  */
 public final class DmpAiUserContext {
 
-    private static final ThreadLocal<String> CURRENT_USER = new ThreadLocal<>();
+    // Storage lives in model.ai (AISettingsUserContext) so that AI engine internals can
+    // re-bind the user around their own thread hops (scheduled jobs, streaming callbacks).
 
     private DmpAiUserContext() {
     }
@@ -28,7 +30,7 @@ public final class DmpAiUserContext {
      */
     @Nullable
     public static String getCurrentUserId() {
-        return CURRENT_USER.get();
+        return AISettingsUserContext.getCurrentUserId();
     }
 
     /**
@@ -45,33 +47,27 @@ public final class DmpAiUserContext {
      */
     public static void runWithUser(@Nullable WebSession session, Runnable action) {
         String userId = session == null ? null : session.getUserId();
-        String previous = CURRENT_USER.get();
-        setUser(userId);
-        try {
-            action.run();
-        } finally {
-            setUser(previous);
-        }
+        AISettingsUserContext.withUser(userId, action);
     }
 
     /**
      * Runs the action with the explicit user id bound to the current thread.
      */
     public static <T> T withUserId(@Nullable String userId, Callable<T> action) throws Exception {
-        String previous = CURRENT_USER.get();
-        setUser(userId);
-        try {
-            return action.call();
-        } finally {
-            setUser(previous);
+        Object[] result = new Object[1];
+        Exception[] error = new Exception[1];
+        AISettingsUserContext.withUser(userId, () -> {
+            try {
+                result[0] = action.call();
+            } catch (Exception e) {
+                error[0] = e;
+            }
+        });
+        if (error[0] != null) {
+            throw error[0];
         }
-    }
-
-    private static void setUser(@Nullable String userId) {
-        if (userId == null) {
-            CURRENT_USER.remove();
-        } else {
-            CURRENT_USER.set(userId);
-        }
+        @SuppressWarnings("unchecked")
+        T typed = (T) result[0];
+        return typed;
     }
 }

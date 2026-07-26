@@ -7,8 +7,10 @@ Bundle-Version: 1.0.0.qualifier
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-ActivationPolicy: lazy
 Require-Bundle: org.jkiss.dbeaver.model;visibility:=reexport,
+ org.jkiss.dbeaver.model.jdbc,
  org.dmp.bundle.kerby
 Bundle-Localization: OSGI-INF/l10n/bundle
 Export-Package: org.dmp.db.krb5,
+ org.dmp.db.krb5.clickhouse,
  org.dmp.db.krb5.delegation
 Automatic-Module-Name: org.dmp.db.krb5

@@ -44,6 +44,7 @@ import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext.Builder;
 import org.jkiss.dbeaver.model.ai.registry.AIAssistantRegistry;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.ai.registry.AISettingsUserContext;
 import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
@@ -563,7 +564,11 @@ public class AIChatSession {
 
       @Override
       public void messageAdded(AIChatConversation conversation, AIChatMessage message) {
-         RuntimeUtils.runTask(monitor -> {
+         // DMP: runTask executes on a separate thread — re-bind the settings user so the
+         // per-user ai.logStats flag resolves there (messageAdded itself is invoked from
+         // user-bound threads).
+         String settingsUserId = AISettingsUserContext.getCurrentUserId();
+         RuntimeUtils.runTask(monitor -> AISettingsUserContext.withUser(settingsUserId, () -> {
             try {
                AIChatSession.this.saveConversation(monitor, conversation);
                if (AIChatSession.isStatsLoggingEnabled()) {
@@ -572,7 +577,7 @@ public class AIChatSession {
             } catch (Exception var4) {
                AIChatSession.log.error("Error appending message to chat storage", var4);
             }
-         }, "Save AI conversation", 10000L);
+         }), "Save AI conversation", 10000L);
       }
 
       @Override

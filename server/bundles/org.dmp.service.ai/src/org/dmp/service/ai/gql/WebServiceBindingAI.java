@@ -10,6 +10,7 @@ import org.dmp.service.ai.model.inputs.WebAIChatConversationInput;
 import org.dmp.service.ai.model.inputs.WebAIToolboxSettingsInput;
 import org.dmp.service.ai.model.inputs.WebAiChatCompletionSettingsInput;
 import org.dmp.service.ai.usersettings.DmpAiUserContext;
+import org.dmp.service.ai.usersettings.DmpAiUserFunctionSettingsStore;
 import org.dmp.service.ai.usersettings.DmpAiUserSettingsHolder;
 import org.dmp.service.ai.usersettings.DmpAiUserSettingsStore;
 import io.cloudbeaver.service.sql.WebServiceBindingSQL;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.ai.registry.AIToolboxRegistry;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -33,6 +35,9 @@ public class WebServiceBindingAI extends WebServiceBindingBase<DBWServiceAI> {
       // Per-user AI settings: every AISettingsManager.getSettings() call anywhere in the
       // server resolves settings of the user bound to the current thread.
       AISettingsManager.setSettingsHolderProvider(() -> DmpAiUserSettingsHolder.INSTANCE);
+      // Tools/MCP (function) settings are per-user too: the toolbox registry stops using
+      // the global ai-tools.json and reads/writes the current user's AISettings instead.
+      AIToolboxRegistry.setFunctionSettingsProvider(() -> DmpAiUserFunctionSettingsStore.INSTANCE);
    }
 
    /**

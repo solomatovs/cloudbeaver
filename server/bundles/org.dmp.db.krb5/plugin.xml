@@ -49,4 +49,16 @@
             <datasource driver="prestosql_jdbc"/>
         </authModel>
     </extension>
+
+    <!--
+      Post-connect hook for ClickHouse Kerberos: JDBCDataSource.openConnection adapts the data
+      source to JDBCConnectionConfigurer and calls afterConnection(...) for every physical
+      connection — the factory injects the per-request SPNEGO header into the v2 client there.
+    -->
+    <extension point="org.eclipse.core.runtime.adapters">
+        <factory adaptableType="org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource"
+                 class="org.dmp.db.krb5.clickhouse.ClickHouseSpnegoConnectionConfigurer$Factory">
+            <adapter type="org.jkiss.dbeaver.model.impl.jdbc.JDBCConnectionConfigurer"/>
+        </factory>
+    </extension>
 </plugin>

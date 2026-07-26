@@ -3,8 +3,11 @@ package org.dmp.service.ai.usersettings;
 import io.cloudbeaver.utils.ServletAppUtils;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.ai.AIFunctionSettings;
 import org.jkiss.dbeaver.model.ai.AISettings;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.data.json.JSONUtils;
+import org.jkiss.utils.CommonUtils;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,7 +33,16 @@ public final class DmpAiUserSettingsHolder implements AISettingsManager.AISettin
 
     public static final DmpAiUserSettingsHolder INSTANCE = new DmpAiUserSettingsHolder();
 
+    /**
+     * Tools/MCP (function) settings live INSIDE the user's AISettings as a JSON string
+     * property — they end up in the same DMP_AI_USER_SETTINGS row.
+     */
+    public static final String TOOLS_CONFIG_PROPERTY = "ai.toolsConfig";
+
     private final Map<String, AISettings> cache = new ConcurrentHashMap<>();
+    // Both caches share one owner so invalidation stays coherent between the
+    // "Settings" and "Tools & MCP" sub-tabs (same user id keys).
+    private final Map<String, AIFunctionSettings> functionSettingsCache = new ConcurrentHashMap<>();
 
     private DmpAiUserSettingsHolder() {
     }
@@ -62,6 +74,50 @@ public final class DmpAiUserSettingsHolder implements AISettingsManager.AISettin
     @Override
     public void reset() {
         cache.clear();
+        functionSettingsCache.clear();
+    }
+
+    /**
+     * Returns the current user's tools/MCP (function) settings. The instance is stable
+     * per user id — callers mutate it and then persist via {@link #saveFunctionSettings}.
+     * Threads without a bound user get a fresh default instance (functions enabled,
+     * like a fresh desktop install; there are no secrets here).
+     */
+    public AIFunctionSettings getFunctionSettings() {
+        String userId = DmpAiUserContext.getCurrentUserId();
+        if (userId == null) {
+            return new AIFunctionSettings();
+        }
+        return functionSettingsCache.computeIfAbsent(userId, id -> parseFunctionSettings(getSettings()));
+    }
+
+    /**
+     * Persists the user's tools/MCP settings inside their AISettings row.
+     */
+    public void saveFunctionSettings(AIFunctionSettings functionSettings) throws DBException {
+        String userId = DmpAiUserContext.getCurrentUserId();
+        if (userId == null) {
+            throw new DBException("AI function settings can be saved only by an authenticated user");
+        }
+        AISettings settings = getSettings();
+        settings.setProperty(TOOLS_CONFIG_PROPERTY, JSONUtils.GSON.toJson(functionSettings));
+        saveSettings(settings);
+        functionSettingsCache.put(userId, functionSettings);
+    }
+
+    private AIFunctionSettings parseFunctionSettings(AISettings settings) {
+        String json = settings.getProperty(TOOLS_CONFIG_PROPERTY);
+        if (!CommonUtils.isEmpty(json)) {
+            try {
+                AIFunctionSettings parsed = JSONUtils.GSON.fromJson(json, AIFunctionSettings.class);
+                if (parsed != null) {
+                    return parsed;
+                }
+            } catch (Exception e) {
+                log.error("Error parsing user AI tools configuration, using defaults", e);
+            }
+        }
+        return new AIFunctionSettings();
     }
 
     @Override

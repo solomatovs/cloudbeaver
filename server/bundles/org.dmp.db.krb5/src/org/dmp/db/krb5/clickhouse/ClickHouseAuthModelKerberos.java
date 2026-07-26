@@ -17,6 +17,7 @@ package org.dmp.db.krb5.clickhouse;
 import java.util.Properties;
 import org.dmp.db.krb5.AuthModelKerberos;
 import org.dmp.db.krb5.AuthModelKerberosCredentials;
+import org.dmp.db.krb5.SpnegoTokenSupplier;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -26,30 +27,30 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 /**
  * Kerberos authentication for ClickHouse.
  * <p>
- * ClickHouse authenticates Kerberos users over its HTTP interface only (SPNEGO), and the
- * ClickHouse JDBC driver has no Kerberos support of its own in any released version. What does
- * work is the JDK's own HTTP stack: {@code sun.net.www.protocol.http} implements the Negotiate
- * scheme and renegotiates per request, which is what ClickHouse requires — a SPNEGO token is
- * accepted exactly once, so a statically injected {@code Authorization} header is refused as a
- * replay from the second request onwards.
- * <p>
- * Hence the three properties below, plus the v1 client: the default v2 client cannot use the
- * {@code HTTP_URL_CONNECTION} provider at all. The connection itself is opened inside
- * {@code Subject.doAs} (see {@link #isUseAuthSubject}), which is how the driver's HTTP stack gets
- * the ticket.
- * <p>
- * The server must be reached through an endpoint that answers with a
- * {@code WWW-Authenticate: Negotiate} challenge: ClickHouse's own 8123 offers only {@code Basic},
- * so the JDK never starts SPNEGO against it. The host name must match the SPN in the server's
+ * ClickHouse authenticates Kerberos users over its HTTP interface only (SPNEGO), the JDBC
+ * driver has no Kerberos support of its own, and ClickHouse accepts each SPNEGO token exactly
+ * once — a static {@code Authorization} header is refused as a replay from the second request
+ * onwards. So every request needs its own preemptive token, in two phases:
+ * <ol>
+ * <li><b>Connect.</b> A one-shot fresh token goes into the JDBC properties here (the driver
+ * turns any {@code http_header_<Name>} property into an HTTP header). The v2
+ * {@code ConnectionImpl} constructor makes exactly one HTTP request ({@code loadServerInfo}),
+ * which this token covers. {@code initAuthentication} runs for every physical connection of
+ * the pool, so each connect gets its own token.</li>
+ * <li><b>Everything after.</b> {@link ClickHouseSpnegoConnectionConfigurer} replaces the spent
+ * token inside the driver's {@code Client.configuration} with a
+ * {@link SpnegoTokenSupplier.DynamicSpnegoHeader}: the driver renders header values with
+ * {@code String.valueOf(value)} per request, so the object yields a fresh token every time.</li>
+ * </ol>
+ * With a real {@code Authorization} header the driver itself drops
+ * {@code X-ClickHouse-User/Key}, and the v2 client keeps its full feature set — proper
+ * metadata and the streaming {@code Client.insert(...)} used by the CSV import. The server
+ * must be reached through an HTTPS endpoint whose host name matches the SPN in the server's
  * keytab.
  */
 public class ClickHouseAuthModelKerberos extends AuthModelKerberos {
 
-    /**
-     * Read by {@code ClickHouseDriver.isV2()} through {@code System.getProperty} on every call,
-     * so setting it around the connect window is enough — it cannot be passed as a JDBC property.
-     */
-    private static final String V1_DRIVER_PROPERTY = "clickhouse.jdbc.v1";
+    public static final String AUTH_MODEL_ID = "clickhouse_krb5";
 
     @Override
     public AuthModelKerberosCredentials createCredentials() {
@@ -60,44 +61,27 @@ public class ClickHouseAuthModelKerberos extends AuthModelKerberos {
 
     @Override
     public Object initAuthentication(DBRProgressMonitor monitor, DBPDataSource dataSource, AuthModelKerberosCredentials credentials, DBPConnectionConfiguration configuration, Properties connProperties) throws DBException {
-        // The service ticket for HTTP/<host> is requested by the JDK itself, well after the
-        // connection is open, so it relies on java.security.krb5.conf that the core model sets
-        // from the connection and no longer clears.
+        // super installs krb5.conf/JAAS system properties and obtains the TGT — the token
+        // generation below and every later per-request token depend on that state
         Object result = super.initAuthentication(monitor, dataSource, credentials, configuration, connProperties);
-        System.setProperty(V1_DRIVER_PROPERTY, "true");
-        connProperties.setProperty("http_connection_provider", "HTTP_URL_CONNECTION");
-        // Without this the driver identifies the user with an X-ClickHouse-User header, and the
-        // server rejects that combined with an Authorization header.
-        connProperties.setProperty("http_use_basic_auth", "true");
         connProperties.setProperty("ssl", "true");
-        // Compensates for the v1 fallback above. DBeaver's ClickhouseDataSource.isOmitCatalog()
-        // returns true for drivers 0.8+, i.e. it never asks for catalogs and expects databases to
-        // arrive as schemas — the v2 layout. The v1 client defaults to databaseTerm=catalog, so
-        // getSchemas() answers with an empty result set without even reaching the server: no
-        // catalogs, no schemas, and the whole metadata model collapses into a container named
-        // after the connection ("... WHERE database = 'ClickHouse Kerberos (ch01)'"). SQL still
-        // runs, but anything resolving names through the model - the navigator tree, AI functions
-        // - sees a database without tables.
-        connProperties.setProperty("databaseTerm", "schema");
-        // A user name would make the driver send a Basic challenge response, and the JDK never
-        // falls through to Negotiate after that.
+        try {
+            connProperties.setProperty("http_header_Authorization",
+                SpnegoTokenSupplier.negotiateHeader(configuration.getHostName()));
+        } catch (RuntimeException e) {
+            throw new DBException(e.getMessage(), e);
+        }
+        // A user name would make the driver authenticate on its own (Basic / X-ClickHouse-User)
+        // and the server rejects that combined with an Authorization header.
         connProperties.remove("user");
         connProperties.remove("password");
         return result;
     }
 
-    @Override
-    public void endAuthentication(DBPDataSourceContainer dataSource, DBPConnectionConfiguration configuration, Properties connProperties) {
-        System.clearProperty(V1_DRIVER_PROPERTY);
-        super.endAuthentication(dataSource, configuration, connProperties);
-    }
-
     /**
-     * The JDK's Negotiate implementation does its own JAAS login under this fixed entry name when
-     * {@code javax.security.auth.useSubjectCredsOnly} is false (which the core model sets), so the
-     * generated JAAS file has to declare exactly this entry. Handing the driver a Subject instead
-     * does not help: the HTTP stack never looks at it, and the request goes out unauthenticated —
-     * ClickHouse then reports "default: Authentication failed".
+     * JGSS does its own JAAS login under this fixed entry name when
+     * {@code javax.security.auth.useSubjectCredsOnly} is false (which the core model sets), so
+     * the generated JAAS file has to declare exactly this entry.
      */
     @Override
     protected String getLoginModuleName(DBPDataSource dataSource, AuthModelKerberosCredentials credentials) {

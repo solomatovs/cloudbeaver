@@ -17,7 +17,7 @@
 #   ./build.sh --no-cache            # extra args are forwarded to `docker build`
 set -Eeuo pipefail
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # .../cloudbeaver/deploy/docker/cloudbeaver-fork
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # .../cloudbeaver/deploy/docker/cloudbeaver-dmp
 CLOUDBEAVER_ROOT="$(cd "$HERE/../../.." && pwd)"        # .../cloudbeaver
 CODE_ROOT="$(cd "$CLOUDBEAVER_ROOT/.." && pwd)"        # parent holding both forks
 

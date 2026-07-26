@@ -10,7 +10,7 @@
 #     whole product builds with a single `docker build`, needing only Docker.
 #
 # MERGE-FRIENDLY BY DESIGN:
-#   * Everything we add lives under the NEW path deploy/docker/cloudbeaver-fork/.
+#   * Everything we add lives under the NEW path deploy/docker/cloudbeaver-dmp/.
 #   * We do NOT modify any upstream file. The backend step calls upstream's
 #     build-backend.sh verbatim, so when upstream changes their build you see it
 #     in THEIR file's diff on merge, and `git merge upstream/devel` stays clean.

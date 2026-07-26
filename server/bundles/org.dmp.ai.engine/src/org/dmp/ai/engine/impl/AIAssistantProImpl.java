@@ -16,6 +16,7 @@ import org.dmp.ai.rag.RAGResponse;
 import org.dmp.ai.engine.registry.AIToolboxRegistryPro;
 import org.jkiss.dbeaver.model.ai.AIConfigurationProfile;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.ai.registry.AISettingsUserContext;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -200,7 +201,10 @@ public class AIAssistantProImpl extends AIAssistantImpl implements AIAssistantPr
          List<AIMessage> messages = request.messages();
          AIDatabaseContext context = request.context();
          List<AIMessage> newMessages = new ArrayList<>(messages);
-         RuntimeUtils.scheduleJob("Process AI function calls", monitor -> {
+         // DMP: the job below runs on a fresh thread; re-bind the settings user captured
+         // here so the follow-up generateTextStream() sees per-user AI settings.
+         String settingsUserId = AISettingsUserContext.getCurrentUserId();
+         RuntimeUtils.scheduleJob("Process AI function calls", monitor -> AISettingsUserContext.withUser(settingsUserId, () -> {
             for (AIFunctionCall fc : functionCalls) {
                AIFunctionDescriptor function = fc.getOrResolveFunction(this.getToolboxManager());
                if (function != null) {
@@ -244,7 +248,7 @@ public class AIAssistantProImpl extends AIAssistantImpl implements AIAssistantPr
             } else {
                conversation.promptProcessed(true);
             }
-         });
+         }));
       }
    }
 
