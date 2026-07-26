@@ -1,0 +1,16 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: DMP Service - CSV Import (analyzer-driven, port of airflow gun/csv)
+Bundle-Vendor: DMP
+Bundle-SymbolicName: org.dmp.service.csv;singleton:=true
+Bundle-Version: 1.0.0.qualifier
+Bundle-Release-Date: 20260724
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-ActivationPolicy: lazy
+Require-Bundle: io.cloudbeaver.server.ce,
+ org.jkiss.dbeaver.data.transfer,
+ org.jkiss.dbeaver.registry,
+ org.dmp.data.transfer.csv,
+ com.google.gson
+Export-Package: org.dmp.service.csv
+Automatic-Module-Name: org.dmp.service.csv

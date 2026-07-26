@@ -122,6 +122,9 @@
       "path": "../dmp-ai-chat"
     },
     {
+      "path": "../dmp-data-import"
+    },
+    {
       "path": "../dmp-identity-providers-administration"
     },
     {

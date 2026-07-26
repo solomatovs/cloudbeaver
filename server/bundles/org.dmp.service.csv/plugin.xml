@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin>
+
+    <extension point="io.cloudbeaver.service">
+        <service id="dmp-csv-import"
+                 label="DMP CSV import service"
+                 description="CSV import with auto-detection of encoding/dialect/header/column types (port of airflow gun/csv)"
+                 class="org.dmp.service.csv.DmpWebServiceBindingCsv"/>
+    </extension>
+
+</plugin>

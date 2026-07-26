@@ -56,8 +56,10 @@ COPY dbeaver     /src/dbeaver
 COPY cloudbeaver /src/cloudbeaver
 
 WORKDIR /src/cloudbeaver/deploy
-# Backend — upstream script, unmodified. Clones sibling dbeaver-common, runs the
-# Tycho build headless, assembles ./cloudbeaver (+ drivers + conf).
+
+ARG P2_DBEAVER_VERSION=26.1.3
+ENV MAVEN_COMMON_OPTS="-Drepo.p2.dbeaver.version=${P2_DBEAVER_VERSION}"
+
 RUN --mount=type=cache,id=cbfork-m2,target=/root/.m2 \
     bash build-backend.sh
 

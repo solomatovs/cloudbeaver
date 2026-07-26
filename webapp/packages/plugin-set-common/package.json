@@ -58,6 +58,7 @@
     "@cloudbeaver/dmp-ai-administration": "workspace:*",
     "@cloudbeaver/dmp-ai-assist-integrations": "workspace:*",
     "@cloudbeaver/dmp-ai-chat": "workspace:*",
+    "@cloudbeaver/dmp-data-import": "workspace:*",
     "@cloudbeaver/dmp-identity-providers-administration": "workspace:*",
     "@cloudbeaver/dmp-permissions-administration": "workspace:*",
     "@cloudbeaver/dmp-tools-and-mcp": "workspace:*",

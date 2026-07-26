@@ -2524,6 +2524,38 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@cloudbeaver/dmp-data-import@workspace:*, @cloudbeaver/dmp-data-import@workspace:packages/dmp-data-import":
+  version: 0.0.0-use.local
+  resolution: "@cloudbeaver/dmp-data-import@workspace:packages/dmp-data-import"
+  dependencies:
+    "@cloudbeaver/core-blocks": "workspace:*"
+    "@cloudbeaver/core-cli": "workspace:*"
+    "@cloudbeaver/core-connections": "workspace:*"
+    "@cloudbeaver/core-data-context": "workspace:*"
+    "@cloudbeaver/core-di": "workspace:*"
+    "@cloudbeaver/core-dialogs": "workspace:*"
+    "@cloudbeaver/core-events": "workspace:*"
+    "@cloudbeaver/core-localization": "workspace:*"
+    "@cloudbeaver/core-navigation-tree": "workspace:*"
+    "@cloudbeaver/core-root": "workspace:*"
+    "@cloudbeaver/core-sdk": "workspace:*"
+    "@cloudbeaver/core-utils": "workspace:*"
+    "@cloudbeaver/core-view": "workspace:*"
+    "@cloudbeaver/plugin-data-viewer": "workspace:*"
+    "@cloudbeaver/plugin-navigation-tree": "workspace:*"
+    "@cloudbeaver/tsconfig": "workspace:*"
+    "@dbeaver/cli": "workspace:*"
+    "@types/react": "npm:^19"
+    mobx: "npm:^6"
+    mobx-react-lite: "npm:^4"
+    react: "npm:^19"
+    react-dom: "npm:^19"
+    rimraf: "npm:^6"
+    tslib: "npm:^2"
+    typescript: "npm:^5"
+  languageName: unknown
+  linkType: soft
+
 "@cloudbeaver/dmp-identity-providers-administration@workspace:*, @cloudbeaver/dmp-identity-providers-administration@workspace:packages/dmp-identity-providers-administration":
   version: 0.0.0-use.local
   resolution: "@cloudbeaver/dmp-identity-providers-administration@workspace:packages/dmp-identity-providers-administration"
@@ -4333,6 +4365,7 @@ __metadata:
     "@cloudbeaver/dmp-ai-administration": "workspace:*"
     "@cloudbeaver/dmp-ai-assist-integrations": "workspace:*"
     "@cloudbeaver/dmp-ai-chat": "workspace:*"
+    "@cloudbeaver/dmp-data-import": "workspace:*"
     "@cloudbeaver/dmp-identity-providers-administration": "workspace:*"
     "@cloudbeaver/dmp-permissions-administration": "workspace:*"
     "@cloudbeaver/dmp-tools-and-mcp": "workspace:*"

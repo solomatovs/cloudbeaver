@@ -1,0 +1,21 @@
+extend type Mutation {
+    """
+    Confirms a CSV import that is parked in an open POST /api/dmp-csv/ request:
+    `uploadId` comes from the first chunk of that request's response, `settings`
+    is the analyzer model (python PgCopyWithModel field names) after the user's
+    edits. Target is either an open result set (contextId + resultsId) or a new
+    table (schemaNodePath + tableName). PostgreSQL only — the file is streamed
+    from the still-open upload socket straight into COPY, without any temporary
+    copy on disk or in memory.
+    """
+    dmpCsvImport(
+        projectId: ID!,
+        connectionId: ID!,
+        uploadId: String!,
+        settings: Object!,
+        contextId: ID,
+        resultsId: ID,
+        schemaNodePath: String,
+        tableName: String
+    ): AsyncTaskInfo!
+}

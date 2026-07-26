@@ -1,0 +1,15 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: DMP CSV Import (port of airflow gun/csv analyzer)
+Bundle-Vendor: DMP
+Bundle-SymbolicName: org.dmp.data.transfer.csv;singleton:=true
+Bundle-Version: 1.0.0.qualifier
+Bundle-Release-Date: 20260724
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-ActivationPolicy: lazy
+Require-Bundle: org.jkiss.dbeaver.model;visibility:=reexport,
+ org.jkiss.dbeaver.data.transfer,
+ com.google.gson
+Export-Package: org.dmp.data.transfer.csv,
+ org.dmp.data.transfer.csv.detect
+Automatic-Module-Name: org.dmp.data.transfer.csv

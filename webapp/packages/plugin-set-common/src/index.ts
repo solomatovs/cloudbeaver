@@ -12,6 +12,7 @@ import pluginAi2 from '@cloudbeaver/dmp-tools-and-mcp/module';
 import pluginAi3 from '@cloudbeaver/dmp-ai-assist-integrations/module';
 import pluginAi4 from '@cloudbeaver/dmp-identity-providers-administration/module';
 import pluginPermissions from '@cloudbeaver/dmp-permissions-administration/module';
+import pluginDmpDataImport from '@cloudbeaver/dmp-data-import/module';
 import coreAdministration from '@cloudbeaver/core-administration/module';
 import coreApp from '@cloudbeaver/core-app/module';
 import coreAuthentication from '@cloudbeaver/core-authentication/module';
@@ -175,6 +176,7 @@ export const commonSet = [
   pluginConnectionCustom,
   pluginConnectionSearch,
   pluginDataExport,
+  pluginDmpDataImport,
   pluginDataImport,
   pluginDataViewer,
   pluginDataViewerResultTraceDetails,

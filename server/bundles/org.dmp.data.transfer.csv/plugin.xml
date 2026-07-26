@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+
+    <extension point="org.jkiss.dbeaver.dataTransfer">
+        <node ref="stream_producer">
+            <processor
+                    id="dmp.csv"
+                    class="org.dmp.data.transfer.csv.DmpDataImporterCsv"
+                    description="Import from CSV file(s) with auto-detected format"
+                    icon="icons/dmp-csv.svg"
+                    label="CSV (auto-detect)"
+                    contentType="text/plain">
+                <propertyGroup label="General">
+                    <property id="extension" label="File extension" defaultValue="csv,tsv,txt"/>
+                </propertyGroup>
+            </processor>
+        </node>
+    </extension>
+
+</plugin>
