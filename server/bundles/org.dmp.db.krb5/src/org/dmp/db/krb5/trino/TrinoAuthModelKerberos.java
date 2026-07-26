@@ -26,6 +26,17 @@ import org.jkiss.utils.CommonUtils;
 
 public class TrinoAuthModelKerberos extends AuthModelKerberos implements PrestoAuthModelKerberosConstants {
 
+    /**
+     * The driver runs SPNEGO itself from the per-connection ccache
+     * ({@code KerberosCredentialCachePath}) with a PRIVATE JAAS configuration built in driver
+     * code — it never reads the JVM-global one, so the historical jaas-file generation for this
+     * model was pure pollution of shared state (multiuser scenario S3).
+     */
+    @Override
+    protected IdentityBinding getIdentityBinding(DBPDataSourceContainer dataSource) {
+        return IdentityBinding.DRIVER_MANAGED;
+    }
+
     @Override
     public AuthModelKerberosCredentials createCredentials() {
         AuthModelKerberosCredentials credentials = new TrinoAuthModelKerberosCredentials();

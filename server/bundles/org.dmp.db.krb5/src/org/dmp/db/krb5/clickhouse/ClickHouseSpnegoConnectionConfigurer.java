@@ -20,7 +20,9 @@ import java.sql.Connection;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.dmp.db.krb5.KerberosConnectHandoff;
 import org.dmp.db.krb5.SpnegoTokenSupplier;
+import org.ietf.jgss.GSSCredential;
 import org.eclipse.core.runtime.IAdapterFactory;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
@@ -62,7 +64,9 @@ public class ClickHouseSpnegoConnectionConfigurer implements JDBCConnectionConfi
         DBPConnectionConfiguration connectionInfo,
         Properties connectProps
     ) {
-        // nothing to do: the one-shot connect token is set by the auth model
+        // the one-shot connect token is set by the auth model; just make sure no credential
+        // from an earlier failed attempt lingers on this thread
+        KerberosConnectHandoff.clear();
     }
 
     @Override
@@ -73,12 +77,25 @@ public class ClickHouseSpnegoConnectionConfigurer implements JDBCConnectionConfi
         Connection connection,
         Throwable error
     ) {
+        try {
+            installDynamicHeader(connectionInfo, connection, error);
+        } finally {
+            KerberosConnectHandoff.clear();
+        }
+    }
+
+    private void installDynamicHeader(
+        DBPConnectionConfiguration connectionInfo,
+        Connection connection,
+        Throwable error
+    ) {
         if (connection == null || error != null) {
             return;
         }
         if (!ClickHouseAuthModelKerberos.AUTH_MODEL_ID.equals(connectionInfo.getAuthModelId())) {
             return;
         }
+        GSSCredential credential = KerberosConnectHandoff.take();
         Method getClient;
         try {
             getClient = connection.getClass().getMethod("getClient");
@@ -97,13 +114,31 @@ public class ClickHouseSpnegoConnectionConfigurer implements JDBCConnectionConfi
             if (config.get(AUTHORIZATION_CONFIG_KEY) instanceof SpnegoTokenSupplier.DynamicSpnegoHeader) {
                 return;
             }
+            if (credential == null) {
+                // Fail-safe: without the connection's own credential the header must NOT be
+                // installed — the connection will fail visibly on its next request instead of
+                // minting tokens under whichever user authenticated last (global JAAS).
+                log.error("KRB5: no initiator credential arrived from the auth model for ["
+                    + connectionInfo.getHostName() + "]; per-request SPNEGO header NOT installed,"
+                    + " the connection will fail on the next request");
+                return;
+            }
             config.put(AUTHORIZATION_CONFIG_KEY,
-                new SpnegoTokenSupplier.DynamicSpnegoHeader(connectionInfo.getHostName()));
+                new SpnegoTokenSupplier.DynamicSpnegoHeader(connectionInfo.getHostName(), credential));
+            // The credential's own name is the only cheap way to see whose identity a
+            // connection actually uses, without the JVM-global jgss debug flags
+            String who;
+            try {
+                who = credential.getName() + ", ttl=" + credential.getRemainingLifetime() + "s";
+            } catch (Exception e) {
+                who = "<unresolvable: " + e.getMessage() + ">";
+            }
             if (INSTALL_LOGGED.compareAndSet(false, true)) {
                 log.info("KRB5: per-request SPNEGO Authorization header installed into the ClickHouse v2 client ["
-                    + connectionInfo.getHostName() + "]");
+                    + connectionInfo.getHostName() + ", initiator " + who + "]");
             } else {
-                log.debug("KRB5: per-request SPNEGO header installed [" + connectionInfo.getHostName() + "]");
+                log.debug("KRB5: per-request SPNEGO header installed [" + connectionInfo.getHostName()
+                    + ", initiator " + who + "]");
             }
         } catch (Exception e) {
             // Every request after loadServerInfo will replay the connect token and be refused

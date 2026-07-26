@@ -1,102 +1,143 @@
-# syntax=docker/dockerfile:1.7
-# =============================================================================
-# CloudBeaver (fork) — self-contained multi-stage build.
-#
-# WHY THIS FILE EXISTS, AND WHY IT LIVES HERE (in the fork):
-#   * Upstream ships only a *packaging* Dockerfile (deploy/docker/cloudbeaver-ce)
-#     which COPYs an ALREADY-built product. The real compile is done by the host
-#     scripts deploy/build-backend.sh + deploy/build-frontend.sh (need JDK/Node).
-#   * This file wraps those SAME upstream scripts inside a toolchain image so the
-#     whole product builds with a single `docker build`, needing only Docker.
-#
-# MERGE-FRIENDLY BY DESIGN:
-#   * Everything we add lives under the NEW path deploy/docker/cloudbeaver-dmp/.
-#   * We do NOT modify any upstream file. The backend step calls upstream's
-#     build-backend.sh verbatim, so when upstream changes their build you see it
-#     in THEIR file's diff on merge, and `git merge upstream/devel` stays clean.
-#
-# BUILD CONTEXT = the directory that holds BOTH forks side by side:
-#     <root>/cloudbeaver   (this fork)
-#     <root>/dbeaver       (fork; DBeaver core + our future Kerberos plugins)
-#   dbeaver-common (upstream, not forked) is cloned by build-backend.sh.
-#   Do not run `docker build` by hand — use ./build.sh, it sets the context.
-# =============================================================================
+# cloudbeaver (форк dmp)
+ARG RUNTIME_IMAGE=dmp/java:21
+ARG BUILD_IMAGE=dmp/java:21
+ARG NODE_IMAGE=dmp/nodejs:22.22.1-dist
+ARG GCC_IMAGE=dmp/gcc:12.4.0-dist
 
-ARG JDK_IMAGE=eclipse-temurin:21-jdk
-ARG MAVEN_VERSION=3.9.9
-ARG NODE_MAJOR=22
+FROM ${NODE_IMAGE}      AS node
+FROM ${GCC_IMAGE}       AS gcc
+FROM ${BUILD_IMAGE}     AS base
+FROM base AS builder
 
-# ---------- toolchain: JDK 21 + Maven/Tycho + Node + Yarn(corepack) ----------
-FROM ${JDK_IMAGE} AS toolchain
-ENV DEBIAN_FRONTEND=noninteractive
-ARG MAVEN_VERSION
-ARG NODE_MAJOR
-RUN set -eux; \
-    apt-get update && apt-get install -y --no-install-recommends \
-        git curl ca-certificates xz-utils; \
-    curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash -; \
-    apt-get install -y --no-install-recommends nodejs; \
-    curl -fsSL "https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz" \
-        | tar -xz -C /opt; \
-    ln -s "/opt/apache-maven-${MAVEN_VERSION}/bin/mvn" /usr/local/bin/mvn; \
-    corepack enable; \
-    git config --global --add safe.directory '*'; \
-    rm -rf /var/lib/apt/lists/*
+ARG CB_VERSION
+ARG P2_DBEAVER_VERSION
+ARG YARN_VERSION=4.14.1
+ARG EXTRA_MAVEN_ARGS=
+ARG CB_PATH=/opt/cloudbeaver
+ARG SRC=/usr/src/dmp
+ARG NODE_PATH=/opt/nodejs
+ARG GCC_PATH=/opt/gcc
 
-# ---------- builder: compile + assemble the product ----------
-FROM toolchain AS builder
+# node для сборки webapp; его libstdc++ новее системной — берем из того же тулчейна
+COPY --from=node ${NODE_PATH}/usr/local/ /usr/local/
+COPY --from=gcc ${GCC_PATH}/usr/local/lib64/libstdc++.so.6* ${GCC_PATH}/usr/local/lib64/libgcc_s.so.1* ${GCC_PATH}/usr/local/lib64/libatomic.so.1* /usr/local/lib64/
+RUN printf '%s\n'                                   \
+        /usr/local/lib64                            \
+        /usr/local/lib                              \
+        > /etc/ld.so.conf.d/cloudbeaver-local.conf  \
+    && ldconfig
+
+# patch — накатывание patches/ на исходники
+RUN apt-get update                                              \
+    && apt-get install -y --no-install-recommends patch         \
+    && apt-get clean                                            \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
+
+# maven-settings.xml проектный (nexus) — поверх запеченного в dmp/java, если подложен
+COPY artifacts/maven-settings.xml* /tmp/mvnconf/
+RUN if [ -f /tmp/mvnconf/maven-settings.xml ]; then                             \
+        cp /tmp/mvnconf/maven-settings.xml /usr/local/maven/conf/settings.xml;  \
+    fi                                                                          \
+    && rm -rf /tmp/mvnconf
+
+# yarn 4 (berry): в webapp он не вендорен, corepack качал бы его из registry —
+# кладем скачанный заранее cjs и обертку в /usr/local/bin (скрипты package.json
+# зовут yarn по имени; сам yarn поле packageManager не проверяет — это делает
+# только corepack, который здесь не используется)
+COPY artifacts/src/yarn-${YARN_VERSION}.cjs /usr/local/lib/yarn/yarn.cjs
+RUN printf '%s\n' '#!/bin/sh' 'exec node /usr/local/lib/yarn/yarn.cjs "$@"'     \
+        > /usr/local/bin/yarn                                                   \
+    && chmod +x /usr/local/bin/yarn
+
+# исходники: cloudbeaver + dbeaver (форки, общий тег dmp-<версия>) и
+# dbeaver-common (апстрим, запиненный коммит). Раскладка siblings обязательна:
+# pom-ы связаны относительными путями
+# (cloudbeaver/server -> ../../dbeaver -> ../dbeaver-common)
+COPY artifacts/src/cloudbeaver-${CB_VERSION}.tar.gz    /tmp/src/cloudbeaver.tar.gz
+COPY artifacts/src/dbeaver-${CB_VERSION}.tar.gz        /tmp/src/dbeaver.tar.gz
+COPY artifacts/src/dbeaver-common-${CB_VERSION}.tar.gz /tmp/src/dbeaver-common.tar.gz
+COPY patches/ /tmp/src/patches/
+
+RUN set -eux;                                                                       \
+    mkdir -p ${SRC}/cloudbeaver ${SRC}/dbeaver ${SRC}/dbeaver-common;               \
+    tar -xzf /tmp/src/cloudbeaver.tar.gz    -C ${SRC}/cloudbeaver    --strip-components=1; \
+    tar -xzf /tmp/src/dbeaver.tar.gz        -C ${SRC}/dbeaver        --strip-components=1; \
+    tar -xzf /tmp/src/dbeaver-common.tar.gz -C ${SRC}/dbeaver-common --strip-components=1; \
+    for d in cloudbeaver dbeaver dbeaver-common; do                                 \
+        for p in /tmp/src/patches/$d/*.diff; do                                    \
+            [ -e "$p" ] || continue;                                               \
+            (cd ${SRC}/$d && patch -p1 < "$p");                                    \
+        done;                                                                       \
+    done;                                                                           \
+    rm -rf /tmp/src
+
+# backend: апстримовый deploy/build-backend.sh как есть — git clone внутри него
+# скипается (деревья dbeaver/dbeaver-common уже разложены). Кэш maven — в
+# buildkit cache mount, чтобы пересборка не тянула зависимости заново
 ENV MAVEN_OPTS="-Xmx6g"
-# Force Yarn (berry) to use a cacheable global cache instead of the in-tree one
-ENV YARN_ENABLE_GLOBAL_CACHE=true
-ENV YARN_GLOBAL_FOLDER=/root/.yarn-global
-
-WORKDIR /src
-# Only these two dirs enter the context (see Dockerfile.dockerignore).
-COPY dbeaver     /src/dbeaver
-COPY cloudbeaver /src/cloudbeaver
-
-WORKDIR /src/cloudbeaver/deploy
-
-ARG P2_DBEAVER_VERSION=26.1.3
-ENV MAVEN_COMMON_OPTS="-Drepo.p2.dbeaver.version=${P2_DBEAVER_VERSION}"
-
-RUN --mount=type=cache,id=cbfork-m2,target=/root/.m2 \
+WORKDIR ${SRC}/cloudbeaver/deploy
+RUN --mount=type=cache,id=cbdmp-m2,target=/root/.m2/repository                     \
+    set -eux;                                                                       \
+    export MAVEN_COMMON_OPTS="-Drepo.p2.dbeaver.version=${P2_DBEAVER_VERSION} ${EXTRA_MAVEN_ARGS}"; \
     bash build-backend.sh
 
-# Frontend — same commands as upstream deploy/build-frontend.sh, minus `yarn test`
-# (tests belong in CI, not in the image build). See that script for reference.
-RUN --mount=type=cache,id=cbfork-yarn,target=/root/.yarn-global/cache \
-    set -eux; \
-    mkdir -p /src/cloudbeaver/deploy/cloudbeaver/web; \
-    cd /src/cloudbeaver/webapp; \
-    corepack yarn install --immutable; \
-    cd packages/product-default; \
-    corepack yarn run bundle; \
-    cp -rp lib/* /src/cloudbeaver/deploy/cloudbeaver/web/
+# frontend: те же шаги, что deploy/build-frontend.sh, минус yarn test (тесты —
+# забота CI, не сборки образа). artifacts/yarnrc.yml дописывается в конец
+# webapp/.yarnrc.yml (nexus вместо registry.yarnpkg.com); yarn-плагины уже
+# вендорены в webapp/.yarn/plugins
+ENV YARN_ENABLE_GLOBAL_CACHE=true \
+    YARN_GLOBAL_FOLDER=/root/.yarn-global
+COPY artifacts/yarnrc.yml* /tmp/yarnrc/
+RUN --mount=type=cache,id=cbdmp-yarn,target=/root/.yarn-global/cache               \
+    set -eux;                                                                       \
+    cd ${SRC}/cloudbeaver/webapp;                                                   \
+    if [ -f /tmp/yarnrc/yarnrc.yml ]; then cat /tmp/yarnrc/yarnrc.yml >> .yarnrc.yml; fi; \
+    rm -rf /tmp/yarnrc;                                                             \
+    yarn install --immutable;                                                       \
+    cd packages/product-default;                                                    \
+    yarn run bundle;                                                                \
+    mkdir -p ${SRC}/cloudbeaver/deploy/cloudbeaver/web;                             \
+    cp -rp lib/* ${SRC}/cloudbeaver/deploy/cloudbeaver/web/
 
-# ---------- runtime: package the assembled product ----------
-# Mirrors upstream deploy/docker/cloudbeaver-ce/Dockerfile, but based directly on
-# eclipse-temurin (upstream base-java is skipped: its `COPY java.security*` finds
-# no file and fails). Same dbeaver user, fonts/locale, chmod and entrypoint.
-FROM ${JDK_IMAGE} AS runtime
-ENV DEBIAN_FRONTEND=noninteractive
-RUN set -eux; \
-    apt-get update && apt-get install -y --no-install-recommends \
-        fontconfig locales tzdata; \
-    echo "en_US.UTF-8 UTF-8" >> /etc/locale.gen; locale-gen en_US.UTF-8; \
-    rm -rf /var/lib/apt/lists/*
+# дистрибутив — собранный продукт (server + conf + drivers + web + скрипты запуска)
+RUN set -eux;                                                                       \
+    mkdir -p "$(dirname ${CB_PATH})";                                               \
+    mv ${SRC}/cloudbeaver/deploy/cloudbeaver ${CB_PATH};                            \
+    du -h --max-depth=1 ${CB_PATH}
+
+
+# dist: только собранный /opt/cloudbeaver без исходников и maven/yarn-кэшей
+FROM base AS dist
+ARG CB_PATH=/opt/cloudbeaver
+COPY --from=builder ${CB_PATH} ${CB_PATH}
+
+
+FROM ${RUNTIME_IMAGE} AS runtime
+
+ARG CB_PATH=/opt/cloudbeaver
+# именно ENV, не ARG: их читает launch-product.sh в рантайме (chown workspace
+# перед su на пользователя dbeaver), без них воркспейс остается root:root
+ENV DBEAVER_UID=8978 \
+    DBEAVER_GID=8978
+
+# fontconfig/locales — java рисует шрифты (отчеты, метаданные); curl — healthcheck
+RUN apt-get update                                                          \
+    && apt-get install -y --no-install-recommends fontconfig locales curl   \
+    && echo "en_US.UTF-8 UTF-8" >> /etc/locale.gen                          \
+    && locale-gen en_US.UTF-8                                               \
+    && apt-get clean                                                        \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 ENV LANG=en_US.UTF-8
 
-ENV DBEAVER_GID=8978
-ENV DBEAVER_UID=8978
-RUN groupadd -g $DBEAVER_GID dbeaver && \
-    useradd -g $DBEAVER_GID -m -u $DBEAVER_UID -s /bin/bash dbeaver
+# тот же uid/gid, что у апстримового образа cloudbeaver-ce
+RUN groupadd -g ${DBEAVER_GID} dbeaver \
+    && useradd -u ${DBEAVER_UID} -g ${DBEAVER_GID} -m -s /bin/bash dbeaver
 
-COPY --from=builder /src/cloudbeaver/deploy/cloudbeaver /opt/cloudbeaver
+COPY --from=dist ${CB_PATH} ${CB_PATH}
+RUN find ${CB_PATH} -type d -exec chmod 775 {} +    \
+    && chmod +x ${CB_PATH}/*.sh
 
 EXPOSE 8978
-WORKDIR /opt/cloudbeaver/
-RUN find /opt/cloudbeaver -type d -exec chmod 775 {} \; && \
-    chmod +x run-cloudbeaver-server.sh launch-product.sh
+WORKDIR ${CB_PATH}
 
-ENTRYPOINT ["./launch-product.sh"]
+ENTRYPOINT [ "./launch-product.sh" ]

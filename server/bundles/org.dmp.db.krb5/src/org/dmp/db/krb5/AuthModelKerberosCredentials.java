@@ -15,6 +15,7 @@
 package org.dmp.db.krb5;
 
 import javax.security.auth.Subject;
+import org.ietf.jgss.GSSCredential;
 import org.jkiss.dbeaver.model.access.DBAAuthSubjectCredentials;
 import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNativeCredentials;
 import org.jkiss.dbeaver.model.meta.Property;
@@ -29,6 +30,7 @@ public class AuthModelKerberosCredentials
     private boolean showDebugInfo;
     private transient String resolvedTicketCachePath;
     private transient Subject authSubject;
+    private transient GSSCredential initiatorCredential;
 
     /**
      * Absolute path of the ticket cache actually used by {@link AuthModelKerberos} for this
@@ -126,5 +128,19 @@ public class AuthModelKerberosCredentials
 
     public void setAuthSubject(Subject authSubject) {
         this.authSubject = authSubject;
+    }
+
+    /**
+     * This connection's Kerberos identity as an INITIATE-only credential
+     * ({@link AuthModelKerberos.IdentityBinding#EXPLICIT_CREDENTIAL} mode). Shared by all
+     * token generations of one connection, never by two connections. Transient by nature —
+     * it exists only between initAuthentication and the driver picking it up.
+     */
+    public GSSCredential getInitiatorCredential() {
+        return this.initiatorCredential;
+    }
+
+    public void setInitiatorCredential(GSSCredential initiatorCredential) {
+        this.initiatorCredential = initiatorCredential;
     }
 }

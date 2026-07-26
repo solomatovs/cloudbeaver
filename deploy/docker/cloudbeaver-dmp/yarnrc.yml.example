@@ -1,0 +1,23 @@
+# ============================================================
+# yarn-конфиг для сборки webapp в закрытом контуре (Nexus).
+# Реальный файл — artifacts/yarnrc.yml, ДОПИСЫВАЕТСЯ в конец
+# webapp/.yarnrc.yml перед yarn install.
+# По умолчанию отсутствует — yarn ходит в registry.yarnpkg.com.
+#
+# webapp собирается yarn 4 (berry): он НЕ читает npmrc, у него
+# свой формат конфига. Сам yarn (cjs) качается заранее в
+# artifacts/src — см. цель sources в Makefile; yarn-плагины
+# вендорены в исходниках (webapp/.yarn/plugins).
+#
+# Для nexus раскомментируйте и подставьте свой адрес:
+#
+#   npmRegistryServer: "https://nexus.example.ru/repository/npm-group/"
+#   httpsCaFilePath: /etc/ssl/certs/ca-certificates.crt
+#   npmAlwaysAuth: true
+#   npmAuthIdent: "user:pass"
+#
+# Если nexus по http:
+#
+#   unsafeHttpWhitelist:
+#     - nexus.example.ru
+# ============================================================

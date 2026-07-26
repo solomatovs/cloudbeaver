@@ -17,6 +17,7 @@ package org.dmp.db.krb5.clickhouse;
 import java.util.Properties;
 import org.dmp.db.krb5.AuthModelKerberos;
 import org.dmp.db.krb5.AuthModelKerberosCredentials;
+import org.dmp.db.krb5.KerberosConnectHandoff;
 import org.dmp.db.krb5.SpnegoTokenSupplier;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSource;
@@ -59,33 +60,37 @@ public class ClickHouseAuthModelKerberos extends AuthModelKerberos {
         return credentials;
     }
 
+    /**
+     * The connection's identity lives in an explicit per-connection {@link
+     * org.ietf.jgss.GSSCredential}; the JVM-global JAAS configuration is never written, so this
+     * model can no longer clobber (or be clobbered by) other users' Kerberos connections.
+     */
+    @Override
+    protected IdentityBinding getIdentityBinding(DBPDataSourceContainer dataSource) {
+        return IdentityBinding.EXPLICIT_CREDENTIAL;
+    }
+
     @Override
     public Object initAuthentication(DBRProgressMonitor monitor, DBPDataSource dataSource, AuthModelKerberosCredentials credentials, DBPConnectionConfiguration configuration, Properties connProperties) throws DBException {
-        // super installs krb5.conf/JAAS system properties and obtains the TGT — the token
-        // generation below and every later per-request token depend on that state
+        // super obtains the TGT and builds this connection's initiator credential
+        // (EXPLICIT_CREDENTIAL mode) — the connect token below and every later per-request
+        // token are minted from that credential and nothing else
         Object result = super.initAuthentication(monitor, dataSource, credentials, configuration, connProperties);
         connProperties.setProperty("ssl", "true");
         try {
             connProperties.setProperty("http_header_Authorization",
-                SpnegoTokenSupplier.negotiateHeader(configuration.getHostName()));
+                SpnegoTokenSupplier.negotiateHeader(configuration.getHostName(), credentials.getInitiatorCredential()));
         } catch (RuntimeException e) {
             throw new DBException(e.getMessage(), e);
         }
+        // Same thread as afterConnection (JDBCDataSource.openConnection) — the configurer
+        // picks the credential up there and plants it into the driver's client
+        KerberosConnectHandoff.offer(credentials.getInitiatorCredential());
         // A user name would make the driver authenticate on its own (Basic / X-ClickHouse-User)
         // and the server rejects that combined with an Authorization header.
         connProperties.remove("user");
         connProperties.remove("password");
         return result;
-    }
-
-    /**
-     * JGSS does its own JAAS login under this fixed entry name when
-     * {@code javax.security.auth.useSubjectCredsOnly} is false (which the core model sets), so
-     * the generated JAAS file has to declare exactly this entry.
-     */
-    @Override
-    protected String getLoginModuleName(DBPDataSource dataSource, AuthModelKerberosCredentials credentials) {
-        return "com.sun.security.jgss.krb5.initiate";
     }
 
     @Override

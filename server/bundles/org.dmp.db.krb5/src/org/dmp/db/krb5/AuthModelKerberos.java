@@ -37,12 +37,31 @@ import java.nio.file.Files;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
+import java.security.PrivilegedActionException;
+import java.security.PrivilegedExceptionAction;
 import java.util.HashMap;
 import java.util.Properties;
 import javax.security.auth.Subject;
 import javax.security.auth.login.Configuration;
 import javax.security.auth.login.LoginException;
+import org.ietf.jgss.GSSCredential;
+import org.ietf.jgss.GSSManager;
+import org.ietf.jgss.GSSName;
+import org.ietf.jgss.Oid;
 
+/**
+ * Base Kerberos auth model: obtains the TGT into a per-connection ccache and binds the
+ * connection's identity according to {@link IdentityBinding}.
+ * <p>
+ * As the UNIVERSAL model (auth model id {@code krb5}, any driver with the {@code krb5.enabled}
+ * parameter) it stays in {@link IdentityBinding#GLOBAL_JAAS} — arbitrary drivers cannot be
+ * assumed to take a Subject or a credential. KNOWN LIMITATION: concurrent Kerberos connections
+ * of such drivers race on the JVM-global JAAS configuration (multiuser scenarios S1/S2,
+ * docs/dmp/kerberos-multiuser/analysis.md); every driver-specific model in this bundle has
+ * moved to an isolated binding. Before wiring a new driver through the universal model, check
+ * whether the driver can take {@code Subject.doAs} (then override {@code isUseAuthSubject}) or
+ * an explicit credential (then override {@code getIdentityBinding}).
+ */
 public class AuthModelKerberos
     extends AuthModelDatabaseNative<AuthModelKerberosCredentials>
     implements AuthModelKerberosConstants {
@@ -53,6 +72,47 @@ public class AuthModelKerberos
     private static final String JAVA_SECURITY_JGSS_DEBUG = "sun.security.jgss.debug";
     private static final String JAVA_SECURITY_AUTH_USESUBJECTCREDSONLY = "javax.security.auth.useSubjectCredsOnly";
     private static final Log log = Log.getLog(AuthModelKerberos.class);
+
+    /**
+     * How a connection's Kerberos identity is bound to the connection.
+     * <p>
+     * {@link #GLOBAL_JAAS} resolves the identity at USE time through the JVM-wide
+     * {@link Configuration} singleton — whichever Kerberos connection authenticated last wins,
+     * across ALL web users of the server. It exists only for drivers that cannot take a Subject
+     * or a credential; every model that can must opt into one of the two isolated modes
+     * (docs/dmp/kerberos-multiuser/analysis.md, scenarios S1/S2).
+     */
+    protected enum IdentityBinding {
+        /** Generated JAAS file + {@code Configuration.refresh()}; identity is JVM-global. */
+        GLOBAL_JAAS,
+        /** Per-connection Subject; the driver connects inside {@code Subject.doAs}. */
+        AUTH_SUBJECT,
+        /**
+         * Per-connection {@link GSSCredential} extracted from a per-connection Subject; the
+         * global JAAS machinery is not touched at all. For consumers that generate tokens
+         * themselves (ClickHouse SPNEGO) or accept a credential object (mssql-jdbc).
+         */
+        EXPLICIT_CREDENTIAL,
+        /**
+         * The driver handles Kerberos itself from per-connection properties (Trino:
+         * {@code KerberosCredentialCachePath} + a PRIVATE JAAS {@code Configuration} built in
+         * driver code — the 4-arg {@code LoginContext} constructor, verified by bytecode of
+         * trino-jdbc 351 {@code SpnegoHandler}). The core model only obtains the TGT into the
+         * per-connection ccache; no global state of any kind is written.
+         */
+        DRIVER_MANAGED
+    }
+
+    /** Kerberos 5 mechanism followed by SPNEGO: the initiator credential serves both. */
+    private static final Oid[] INITIATOR_MECHS;
+
+    static {
+        try {
+            INITIATOR_MECHS = new Oid[]{new Oid("1.2.840.113554.1.2.2"), new Oid("1.3.6.1.5.5.2")};
+        } catch (Exception e) {
+            throw new IllegalStateException("Invalid built-in GSS OID", e);
+        }
+    }
 
     @Override
     public AuthModelKerberosCredentials createCredentials() {
@@ -114,7 +174,7 @@ public class AuthModelKerberos
     }
 
     private void initKerberos(DBRProgressMonitor monitor, DBPDataSource dataSource, AuthModelKerberosCredentials credentials) throws IOException, DBCException {
-        boolean useAuthSubject = isUseAuthSubject(dataSource.getContainer());
+        IdentityBinding binding = getIdentityBinding(dataSource.getContainer());
         // The principal is the single source of both the Kerberos identity and the realm.
         String krb5User = credentials.getPrincipal();
         if (CommonUtils.isEmpty(krb5User)) {
@@ -139,31 +199,102 @@ public class AuthModelKerberos
         if (!Files.exists(Path.of(krb5ConfPath))) {
             throw new DBCException("Kerberos config file not found: " + krb5ConfPath);
         }
+        validateKrb5ConfPath(krb5ConfPath);
         System.setProperty(JAVA_SECURITY_KRB5_CONF, krb5ConfPath);
         if (credentials.isShowDebugInfo()) {
+            // JVM-wide by nature: one user turning this on floods the log for everyone.
+            // Kept because it is the only way to diagnose a failing handshake over the web.
             System.setProperty(JAVA_SECURITY_KRB5_DEBUG, "true");
             System.setProperty(JAVA_SECURITY_JGSS_DEBUG, "true");
-        }
-        System.setProperty(JAVA_SECURITY_AUTH_USESUBJECTCREDSONLY, String.valueOf(false));
-        if (credentials.isShowDebugInfo()) {
             log.debug("KRB5: Setting kerberos properties");
         }
         requestTgt(credentials, ticketCacheFile);
-        if (!useAuthSubject) {
-            Path jaasFile = createJaasFile(tempDir, dataSource, credentials, ticketCacheFile, krb5User, realm);
-            jaasFile.toFile().deleteOnExit();
-            String jaasConfigPath = jaasFile.toAbsolutePath().toString();
-            System.setProperty(JAVA_SECURITY_AUTH_LOGIN_CONFIG, jaasConfigPath);
-            Configuration config = Configuration.getConfiguration();
-            config.refresh();
-        } else {
-            Subject subject = authenticateSubject(dataSource, credentials, ticketCacheFile, krb5User, realm);
-            credentials.setAuthSubject(subject);
+        switch (binding) {
+            case GLOBAL_JAAS -> {
+                // Legacy resolution for drivers that can take neither a Subject nor a
+                // credential: the JGSS fallback (useSubjectCredsOnly=false) reads the JVM-global
+                // JAAS Configuration, so concurrent Kerberos connections race on it (multiuser
+                // scenarios S1/S2). Every model that can has moved off this mode; the flag is
+                // set ONLY here so that on a server without GLOBAL_JAAS connections it keeps
+                // its JDK default (true) and the whole fallback channel stays disabled.
+                System.setProperty(JAVA_SECURITY_AUTH_USESUBJECTCREDSONLY, String.valueOf(false));
+                Path jaasFile = createJaasFile(tempDir, dataSource, credentials, ticketCacheFile, krb5User, realm);
+                jaasFile.toFile().deleteOnExit();
+                String jaasConfigPath = jaasFile.toAbsolutePath().toString();
+                System.setProperty(JAVA_SECURITY_AUTH_LOGIN_CONFIG, jaasConfigPath);
+                Configuration config = Configuration.getConfiguration();
+                config.refresh();
+            }
+            case AUTH_SUBJECT -> {
+                Subject subject = authenticateSubject(dataSource, credentials, ticketCacheFile, krb5User, realm);
+                credentials.setAuthSubject(subject);
+            }
+            case EXPLICIT_CREDENTIAL -> {
+                // The Subject is only scaffolding to extract the credential from; it is
+                // deliberately NOT placed into the credentials — Subject.doAs around
+                // Driver.connect is neither needed nor wanted for these consumers.
+                Subject subject = authenticateSubject(dataSource, credentials, ticketCacheFile, krb5User, realm);
+                credentials.setInitiatorCredential(createInitiatorCredential(subject, krb5User));
+            }
+            case DRIVER_MANAGED -> {
+                // The TGT is in the per-connection ccache and the driver takes it from there
+                // via its own connection properties; nothing else to set up.
+            }
         }
+    }
+
+    /**
+     * Closes multiuser scenario S3: {@code java.security.krb5.conf} is JVM-wide and last-wins,
+     * so a per-connection krb5.conf entered by one web user would silently redirect ticket
+     * resolution for everyone (and the existence check doubles as a file-probing primitive).
+     * Only server-approved paths are accepted; extend the list with
+     * {@code -Ddmp.krb5.conf.allowed=/path/one:/path/two} when a stand really needs more than
+     * one realm configuration.
+     */
+    private static void validateKrb5ConfPath(String krb5ConfPath) throws DBCException {
+        String allowed = System.getProperty("dmp.krb5.conf.allowed", DEFAULT_KRB5_CONF);
+        Path requested = Path.of(krb5ConfPath).toAbsolutePath().normalize();
+        for (String candidate : allowed.split(File.pathSeparator)) {
+            if (!candidate.isBlank() && Path.of(candidate).toAbsolutePath().normalize().equals(requested)) {
+                return;
+            }
+        }
+        throw new DBCException("Kerberos config path '" + krb5ConfPath + "' is not allowed on this server."
+            + " Allowed: " + allowed + " (administrators can extend the list with the"
+            + " dmp.krb5.conf.allowed JVM property, " + File.pathSeparator + "-separated)");
     }
 
     protected boolean isUseAuthSubject(DBPDataSourceContainer dataSource) {
         return false;
+    }
+
+    /** Default keeps the historical behaviour; models opt into a stronger binding. */
+    protected IdentityBinding getIdentityBinding(DBPDataSourceContainer dataSource) {
+        return isUseAuthSubject(dataSource) ? IdentityBinding.AUTH_SUBJECT : IdentityBinding.GLOBAL_JAAS;
+    }
+
+    /**
+     * INITIATE-only {@link GSSCredential} of {@code principal}, extracted from a freshly
+     * authenticated per-connection Subject. The credential is the connection's identity from
+     * here on: token generation passes it to {@code GSSManager.createContext(...)} explicitly,
+     * so neither the global JAAS {@link Configuration} nor the thread's ambient Subject is ever
+     * consulted (verified: probe runs green with {@code useSubjectCredsOnly=true} and no
+     * {@code login.config} — docs/dmp/clickhouse-kerberos-v2/CredentialSpnegoProbe.java).
+     */
+    protected static GSSCredential createInitiatorCredential(Subject subject, String principal) throws DBCException {
+        try {
+            return Subject.doAs(subject, (PrivilegedExceptionAction<GSSCredential>) () -> {
+                GSSManager manager = GSSManager.getInstance();
+                GSSName name = manager.createName(principal, GSSName.NT_USER_NAME);
+                return manager.createCredential(
+                    name, GSSCredential.DEFAULT_LIFETIME, INITIATOR_MECHS, GSSCredential.INITIATE_ONLY);
+            });
+        } catch (Exception e) {
+            Throwable cause = e instanceof PrivilegedActionException pae && pae.getException() != null
+                ? pae.getException() : e;
+            throw new DBCException("Cannot obtain a Kerberos initiator credential for '" + principal
+                + "': " + cause.getMessage(), cause);
+        }
     }
 
     /** Obtains the TGT from the KDC with the principal and its domain password, into a temporary cache. */
@@ -217,7 +348,7 @@ public class AuthModelKerberos
         return jaasFile;
     }
 
-    private Subject authenticateSubject(DBPDataSource dataSource, AuthModelKerberosCredentials credentials, File ticketCacheFile, String krb5User, String realm) throws IOException {
+    protected Subject authenticateSubject(DBPDataSource dataSource, AuthModelKerberosCredentials credentials, File ticketCacheFile, String krb5User, String realm) throws IOException {
         boolean retLogin;
         Krb5LoginModule krb5Module = new Krb5LoginModule();
         HashMap sharedState = new HashMap();

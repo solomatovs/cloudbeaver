@@ -30,6 +30,12 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
  */
 public class PrestoDBAuthModelKerberos extends AuthModelKerberos {
 
+    /** Same driver-managed SPNEGO as Trino — see {@link TrinoAuthModelKerberos#getIdentityBinding}. */
+    @Override
+    protected IdentityBinding getIdentityBinding(DBPDataSourceContainer dataSource) {
+        return IdentityBinding.DRIVER_MANAGED;
+    }
+
     @Override
     public AuthModelKerberosCredentials createCredentials() {
         AuthModelKerberosCredentials credentials = new TrinoAuthModelKerberosCredentials();

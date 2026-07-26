@@ -1,76 +1,71 @@
-# CloudBeaver fork build (`cloudbeaver-dmp`)
+# cloudbeaver (форк dmp) — сборщик docker-образа
 
-Self-contained Docker build for **our fork** of CloudBeaver, including the forked
-DBeaver core (where the Kerberos plugins live). One command, only Docker required.
+Сборка форка CloudBeaver из исходников в стиле общей системы сборки
+astra-linux-based (`/app/docker/compose/astra-linux-based`): Makefile +
+многостадийный Dockerfile, исходники качаются заранее в `artifacts/src`
+(offline-подход), тулчейн — собственные базовые образы `dmp/*`.
+
+## Откуда берутся исходники
+
+Продукт собирается из ТРЕХ деревьев, разложенных рядом (siblings) — pom-ы
+связаны относительными путями (`cloudbeaver/server -> ../../dbeaver ->
+../dbeaver-common`):
+
+| дерево         | откуда                          | ревизия                     |
+|----------------|---------------------------------|-----------------------------|
+| cloudbeaver    | `solomatovs/cloudbeaver`        | тег `dmp-<версия>`          |
+| dbeaver        | `solomatovs/dbeaver`            | тег `dmp-<версия>` (тот же) |
+| dbeaver-common | `solomatovs/dbeaver-common`     | тег `dmp-<версия>` (тот же) |
+
+Все три форка тегируются **одним** тегом `dmp-<версия>` (например `dmp-26.1.3`) —
+сборщик качает три тарбола по нему. Апстримовый `build-backend.sh` клонировал бы
+dbeaver и dbeaver-common с HEAD апстрима — здесь деревья раскладываются заранее
+из тегов, поэтому его `git clone` скипается и ревизии воспроизводимы.
+
+## Как собирается
+
+* **backend** — апстримовый `deploy/build-backend.sh` как есть (его `git clone`
+  скипается — деревья уже разложены), maven/tycho из образа `dmp/java:21`;
+* **frontend** — те же шаги, что `deploy/build-frontend.sh`, минус `yarn test`
+  (тесты — забота CI, не сборки образа), node из `dmp/nodejs`-dist, yarn 4
+  качается заранее отдельным cjs (в webapp он не вендорен);
+* **runtime** — дистрибутив `/opt/cloudbeaver` поверх `dmp/java:21`, тот же
+  uid/gid 8978 и entrypoint, что у апстримового `cloudbeaver-ce`.
+
+## Использование
 
 ```bash
-./build.sh                      # -> solomatovs/cloudbeaver:<product-version>  (+ :latest)
-VERSION=26.1.3-krb ./build.sh   # override the derived version
-REGISTRY=me IMAGE_NAME=cb ./build.sh
-IMAGE=my/cb:dev ./build.sh      # override the full tag outright
-./build.sh --no-cache           # extra args go straight to `docker build`
+make help           # список целей и текущая цепочка
+make deps           # версии зависимостей из исходников (для переноса в DEPS)
+make all            # sources + dist + build + test
+make build          # только образ dmp/cloudbeaver:<версия>
 ```
 
-The version tag is read automatically from `server/product/web-server/CloudbeaverServer.product`
-(e.g. `26.1.3.qualifier` → `26.1.3`), so the tag always matches the CloudBeaver
-version actually built. After building:
+Исходники скачиваются только по тегу `dmp-<версия>`. Сборка из локальных
+рабочих деревьев (без GitHub, для цикла «правка → сборка → проверка») —
+соседний проект [`cloudbeaver-dmp-local`](../cloudbeaver-dmp-local/README.md),
+он переиспользует здешний Dockerfile.
 
-```bash
-docker push solomatovs/cloudbeaver:<version>
-docker push solomatovs/cloudbeaver:latest
-```
+Новая версия: добавить `<версия>` в `VERSION_CHAIN`, завести строку
+`DEPS_<версия>` (подсказки — `make deps VERSION=<версия>`), протегировать все
+три форка `dmp-<версия>`.
 
-## Why this exists
+## Закрытый контур
 
-Upstream splits the build in two:
+* `artifacts/maven-settings.xml` (см. `maven-settings.xml.example`) — nexus
+  вместо maven central;
+* `artifacts/yarnrc.yml` (см. `yarnrc.yml.example`) — nexus вместо npm registry;
+* p2-репозитории (`repo.dbeaver.net`, eclipse) tycho качает мимо maven-mirrors —
+  их надо отзеркалить и переопределить URL:
+  `make build MAVEN_ARGS='-Drepo.p2.dbeaver-ce.url=... -Declipse-repo-url=...'`.
 
-| Upstream piece | What it does |
-|---|---|
-| `deploy/build-backend.sh`, `deploy/build-frontend.sh` | **compile** the product (need JDK 21 + Maven/Tycho + Node + Yarn on the host) |
-| `deploy/docker/cloudbeaver-ce/Dockerfile` | only **packages** an already-built product (`COPY cloudbeaver …`) |
+## Патчи
 
-There is no upstream Dockerfile that builds from source. This directory adds one:
-a multi-stage `Dockerfile` that puts the toolchain in a container and runs
-upstream's own build scripts, so the whole thing builds with `docker build`.
+`patches/{cloudbeaver,dbeaver,dbeaver-common}/*.diff` накатываются на
+соответствующее дерево (`patch -p1`) после распаковки, до сборки.
 
-## Design rules (so upstream merges stay painless)
+## Быстрая пересборка при разработке
 
-1. **Everything is additive.** All files live under this new directory
-   (`deploy/docker/cloudbeaver-dmp/`). No upstream file is modified, so
-   `git merge upstream/devel` never conflicts on our build tooling.
-2. **We call upstream scripts, not copies.** The backend stage runs
-   `deploy/build-backend.sh` verbatim. When upstream changes their build, the
-   change shows up in *their* file's diff at merge time — visible, not hidden.
-3. **The only deviation from upstream packaging** is the runtime base image: we
-   use `eclipse-temurin:21-jdk` directly instead of `dbeaver/base-java:stable`,
-   because upstream's `base-java/Dockerfile` has a broken `COPY java.security*`
-   (no such file in the folder). Same user/fonts/locale/entrypoint otherwise.
-
-## Build context and the sibling repos
-
-The build needs three repos laid out side by side:
-
-```
-<root>/
-  cloudbeaver/      <- this fork  (build context is this dir's PARENT)
-  dbeaver/          <- fork: DBeaver core + our Kerberos plugins
-  dbeaver-common/   <- upstream dependency, cloned automatically by build-backend.sh
-```
-
-`build.sh` sets the build context to `<root>` and `Dockerfile.dockerignore`
-strips everything except `cloudbeaver/` and `dbeaver/`. The build uses the
-**local working trees** of both forks — no push needed to test local changes.
-
-## What the image contains
-
-- CloudBeaver CE server product built from the fork (Tycho, `-Dheadless-platform`)
-- Frontend bundle (`product-default`)
-- Runtime: JDK 21, the `dbeaver` user (uid/gid 8978), entrypoint `launch-product.sh`
-
-`yarn test` is intentionally skipped during the image build (run it in CI).
-
-## Caching / rebuild speed
-
-Maven (`~/.m2`) and Yarn (global) caches are BuildKit cache mounts, so the first
-build downloads dependencies and later rebuilds (e.g. after editing Kerberos
-code) are much faster. Force a clean build with `./build.sh --no-cache`.
+`fast-rebuild.sh` — точечная пересборка одного бандла внутри работающего
+контейнера (секунды вместо полного `make build`), см. комментарии в скрипте.
+Полная сборка через Makefile нужна для релизных образов.

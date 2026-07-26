@@ -1,0 +1,40 @@
+<!--
+ ============================================================
+ settings.xml для backend-сборки в закрытом контуре (Nexus).
+ Реальный файл — artifacts/maven-settings.xml, копируется в
+ /usr/local/maven/conf/settings.xml ПОВЕРХ запеченного в dmp/java.
+ По умолчанию отсутствует — действует конфиг из dmp/java
+ (а если и там ничего нет, maven ходит в central напрямую).
+
+ ВАЖНО: mirror перехватывает только maven-репозитории. Tycho
+ качает p2-репозитории (repo.dbeaver.net/p2/ce/<версия>,
+ eclipse-репозиторий из dbeaver-common/root/pom.xml) НАПРЯМУЮ,
+ мимо mirrors — эти хосты должны быть доступны из контура или
+ отзеркалены, а URL переопределены через MAVEN_ARGS:
+   make build MAVEN_ARGS='-Drepo.p2.dbeaver-ce.url=... -Declipse-repo-url=...'
+ ============================================================
+-->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+
+  <localRepository>/root/.m2/repository</localRepository>
+
+  <mirrors>
+    <mirror>
+      <id>nexus</id>
+      <name>internal nexus</name>
+      <url>http://nexus.internal.example.com/repository/maven-public/</url>
+      <mirrorOf>*</mirrorOf>
+    </mirror>
+  </mirrors>
+
+  <!-- раскомментируйте, если nexus требует авторизацию
+  <servers>
+    <server>
+      <id>nexus</id>
+      <username>user</username>
+      <password>pass</password>
+    </server>
+  </servers>
+  -->
+
+</settings>
