@@ -5,6 +5,7 @@
  * Licensed under the Apache License, Version 2.0.
  */
 export default [
+  ['plugin_ai_administration_profile_tab_title', 'AI'],
   ['plugin_ai_administration_menu_title', 'AI'],
   ['plugin_ai_administration_settings_group_title', 'AI Settings'],
   [

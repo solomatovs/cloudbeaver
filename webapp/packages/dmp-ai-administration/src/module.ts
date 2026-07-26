@@ -7,7 +7,6 @@
 
 import { Bootstrap, Dependency, ModuleRegistry, proxy } from '@cloudbeaver/core-di';
 
-import { AiAdministrationNavigationService } from './AiAdministrationNavigationService.js';
 import { AiAdministrationService } from './AiAdministrationService.js';
 import { AiAdministrationTabsService } from './AiAdministrationTabsService.js';
 import { AiFunctionsResource } from './AiFunctionsResource.js';
@@ -26,7 +25,6 @@ export default ModuleRegistry.add({
       .addSingleton(Bootstrap, proxy(AiAdministrationService))
       .addSingleton(AiAdministrationService)
       .addSingleton(Bootstrap, AiAdministrationTabsService)
-      .addSingleton(AiAdministrationNavigationService)
       .addSingleton(AiSettingsService)
       .addSingleton(Dependency, proxy(EnginesResource))
       .addSingleton(EnginesResource)

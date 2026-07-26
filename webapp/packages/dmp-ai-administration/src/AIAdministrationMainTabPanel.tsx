@@ -7,7 +7,6 @@
 import { observer } from 'mobx-react-lite';
 import { useEffect } from 'react';
 
-import type { AdministrationItemContentProps } from '@cloudbeaver/core-administration';
 import {
   ColoredContainer,
   Combobox,
@@ -37,7 +36,7 @@ const AI_RESPONSE_LANGUAGES = ['Deutsch', 'English', 'Español', 'Français', 'P
 
 const MODEL_PROPERTY_ID = 'model';
 
-export const AIAdministrationMainTabPanel: TabContainerPanelComponent<AdministrationItemContentProps> = observer(function AIAdministrationMainTabPanel() {
+export const AIAdministrationMainTabPanel: TabContainerPanelComponent = observer(function AIAdministrationMainTabPanel() {
   const translate = useTranslate();
   const styles = useS(style);
   const aiSettingsService = useService(AiSettingsService);

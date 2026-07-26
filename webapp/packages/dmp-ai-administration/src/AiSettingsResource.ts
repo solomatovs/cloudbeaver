@@ -4,24 +4,25 @@
  *
  * Licensed under the Apache License, Version 2.0.
  */
+import { AppAuthService } from '@cloudbeaver/core-authentication';
 import { injectable } from '@cloudbeaver/core-di';
 import { CachedDataResource } from '@cloudbeaver/core-resource';
-import { EAdminPermission, SessionPermissionsResource } from '@cloudbeaver/core-root';
 import { type AiSettingsConfig, type AiSettingsInfo, GraphQLService } from '@cloudbeaver/core-sdk';
 
 /**
- * Global AI settings: active engine, RAG toggle and default response language.
- * Requires administrator permission.
+ * Current user's AI settings: active engine, RAG toggle and response language.
+ * Available to any authenticated user.
  */
-@injectable(() => [GraphQLService, SessionPermissionsResource])
+@injectable(() => [GraphQLService, AppAuthService])
 export class AiSettingsResource extends CachedDataResource<AiSettingsInfo | null> {
   constructor(
     private readonly graphQLService: GraphQLService,
-    sessionPermissionsResource: SessionPermissionsResource,
+    appAuthService: AppAuthService,
   ) {
     super(() => null);
 
-    sessionPermissionsResource.require(this, EAdminPermission.admin).outdateResource(this);
+    // Per-user data: available to any authenticated user; invalidated on login/logout
+    appAuthService.requireAuthentication(this);
   }
 
   isChanged(config: AiSettingsConfig): boolean {

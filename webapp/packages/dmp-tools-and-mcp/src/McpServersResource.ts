@@ -4,6 +4,7 @@
  *
  * Licensed under the Apache License, Version 2.0.
  */
+import { AppAuthService } from '@cloudbeaver/core-authentication';
 import { injectable } from '@cloudbeaver/core-di';
 import { CachedDataResource } from '@cloudbeaver/core-resource';
 import { type AiToolboxInfo, type AiToolboxSettingsInput, type AiToolSettingsInput, GraphQLService } from '@cloudbeaver/core-sdk';
@@ -16,10 +17,16 @@ export type McpServerConfig = AiToolboxSettingsInput;
  * {@link AiToolboxInfo}: id, name, description, internal, enabled, status, statusMessage,
  * configuration ({ url, headers }) and its list of tools.
  */
-@injectable(() => [GraphQLService])
+@injectable(() => [GraphQLService, AppAuthService])
 export class McpServersResource extends CachedDataResource<McpServer[]> {
-  constructor(private readonly graphQLService: GraphQLService) {
+  constructor(
+    private readonly graphQLService: GraphQLService,
+    appAuthService: AppAuthService,
+  ) {
     super(() => []);
+
+    // Per-user data: invalidated on login/logout so one user never sees another's cache
+    appAuthService.requireAuthentication(this);
   }
 
   getServer(id: string): McpServer | undefined {

@@ -4,74 +4,55 @@
  *
  * Licensed under the Apache License, Version 2.0.
  */
-import {
-  type AdministrationItemContentProps,
-  AdministrationItemService,
-  AdministrationItemType,
-  type IAdministrationItem,
-} from '@cloudbeaver/core-administration';
+import { UserInfoResource } from '@cloudbeaver/core-authentication';
 import { importLazyComponent } from '@cloudbeaver/core-blocks';
 import { Bootstrap, injectable } from '@cloudbeaver/core-di';
 import { ServerConfigResource } from '@cloudbeaver/core-root';
 import { type ITabInfoOptions, TabsContainer } from '@cloudbeaver/core-ui';
-
-import { AiSettingsService } from './AiSettingsService.js';
+import { UserProfileTabsService } from '@cloudbeaver/plugin-user-profile';
 
 /** Server application feature toggled by the "AI Integration" switch in server configuration. */
 const AI_FEATURE = 'ai';
 
-const AIAdministrationPanel = importLazyComponent(() => import('./AIAdministrationPanel.js').then(m => m.AIAdministrationPanel));
-const AIDrawerItem = importLazyComponent(() => import('./AIDrawerItem.js').then(m => m.AIDrawerItem));
+const AiUserProfileTabPanel = importLazyComponent(() => import('./AiUserProfileTabPanel.js').then(m => m.AiUserProfileTabPanel));
 
 export enum EAiAdministrationSubTab {
   Settings = 'settings',
   ToolsAndMcp = 'tools-and-mcp',
 }
 
-/**
- * Registers the "ai" administration item (AI Assistant) and hosts its sub-tabs.
- * The AI settings form state is created/disposed alongside item activation.
- */
-@injectable(() => [AdministrationItemService, AiSettingsService, ServerConfigResource])
-export class AiAdministrationService extends Bootstrap {
-  static PAGE_NAME = 'dmp-ai';
+export const AI_SETTINGS_PROFILE_TAB_ID = 'dmp-ai-settings';
 
-  readonly tabsContainer: TabsContainer<AdministrationItemContentProps>;
-  private administrationItem: IAdministrationItem | null;
+/**
+ * AI settings are per-user: every authenticated user configures their own engine,
+ * URL/keys, language and tools. The settings surface lives in the user profile panel
+ * (an "AI" tab) instead of the former #/admin/dmp-ai administration section.
+ * This service hosts the inner sub-tabs container (Settings, Tools & MCP).
+ */
+@injectable(() => [UserProfileTabsService, ServerConfigResource, UserInfoResource])
+export class AiAdministrationService extends Bootstrap {
+  readonly tabsContainer: TabsContainer;
 
   constructor(
-    private readonly administrationItemService: AdministrationItemService,
-    private readonly aiSettingsService: AiSettingsService,
+    private readonly userProfileTabsService: UserProfileTabsService,
     private readonly serverConfigResource: ServerConfigResource,
+    private readonly userInfoResource: UserInfoResource,
   ) {
     super();
-    this.tabsContainer = new TabsContainer('AI administration settings');
-    this.administrationItem = null;
+    this.tabsContainer = new TabsContainer('AI user settings');
   }
 
   override register(): void {
-    this.administrationItem = this.administrationItemService.create({
-      name: AiAdministrationService.PAGE_NAME,
-      type: AdministrationItemType.Administration,
-      order: 11,
-      isHidden: () => !this.serverConfigResource.isFeatureEnabled(AI_FEATURE, true),
-      defaultSub: EAiAdministrationSubTab.Settings,
-      getContentComponent: () => AIAdministrationPanel,
-      getDrawerComponent: () => AIDrawerItem,
-      onActivate: () => {
-        this.aiSettingsService.create();
-      },
-      onDeActivate: () => {
-        this.aiSettingsService.dispose();
-      },
+    this.userProfileTabsService.tabContainer.add({
+      key: AI_SETTINGS_PROFILE_TAB_ID,
+      name: 'plugin_ai_administration_profile_tab_title',
+      order: 5,
+      isHidden: () => !this.serverConfigResource.isFeatureEnabled(AI_FEATURE, true) || this.userInfoResource.isAnonymous(),
+      panel: () => AiUserProfileTabPanel,
     });
   }
 
-  addSubItem(subItem: ITabInfoOptions<AdministrationItemContentProps>): void {
+  addSubItem(subItem: ITabInfoOptions): void {
     this.tabsContainer.add(subItem);
-
-    if (this.administrationItem) {
-      this.administrationItem.sub = [...this.administrationItem.sub, { name: subItem.key }];
-    }
   }
 }

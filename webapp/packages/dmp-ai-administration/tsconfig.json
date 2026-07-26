@@ -17,9 +17,6 @@
       "path": "../../common-typescript/@dbeaver/cli"
     },
     {
-      "path": "../core-administration"
-    },
-    {
       "path": "../core-authentication"
     },
     {
@@ -60,6 +57,9 @@
     },
     {
       "path": "../plugin-tools-panel"
+    },
+    {
+      "path": "../plugin-user-profile"
     }
   ],
   "include": [

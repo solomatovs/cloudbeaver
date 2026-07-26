@@ -2399,7 +2399,6 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@cloudbeaver/dmp-ai-administration@workspace:packages/dmp-ai-administration"
   dependencies:
-    "@cloudbeaver/core-administration": "workspace:*"
     "@cloudbeaver/core-authentication": "workspace:*"
     "@cloudbeaver/core-blocks": "workspace:*"
     "@cloudbeaver/core-cli": "workspace:*"
@@ -2414,6 +2413,7 @@ __metadata:
     "@cloudbeaver/core-utils": "workspace:*"
     "@cloudbeaver/core-view": "workspace:*"
     "@cloudbeaver/plugin-tools-panel": "workspace:*"
+    "@cloudbeaver/plugin-user-profile": "workspace:*"
     "@cloudbeaver/tsconfig": "workspace:*"
     "@dbeaver/cli": "workspace:*"
     "@dbeaver/react-tests": "workspace:*"

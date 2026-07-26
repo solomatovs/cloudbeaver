@@ -4,9 +4,9 @@
  *
  * Licensed under the Apache License, Version 2.0.
  */
+import { AppAuthService } from '@cloudbeaver/core-authentication';
 import { injectable } from '@cloudbeaver/core-di';
 import { CachedMapResource, isResourceAlias, type ResourceKey, ResourceKeyUtils } from '@cloudbeaver/core-resource';
-import { EAdminPermission, SessionPermissionsResource } from '@cloudbeaver/core-root';
 import { GraphQLService, type IObjectPropertyInfo } from '@cloudbeaver/core-sdk';
 
 export type EngineProperties = IObjectPropertyInfo[];
@@ -15,17 +15,18 @@ export type EngineProperties = IObjectPropertyInfo[];
  * Dynamic configuration properties of an AI engine, keyed by engine id.
  * Properties are described generically (dataType/validValues/features/required/...)
  * and are rendered by the generic ObjectPropertyInfoForm.
- * Requires administrator permission.
+ * Available to any authenticated user.
  */
-@injectable(() => [GraphQLService, SessionPermissionsResource])
+@injectable(() => [GraphQLService, AppAuthService])
 export class EngineSettingsResource extends CachedMapResource<string, EngineProperties> {
   constructor(
     private readonly graphQLService: GraphQLService,
-    sessionPermissionsResource: SessionPermissionsResource,
+    appAuthService: AppAuthService,
   ) {
     super();
 
-    sessionPermissionsResource.require(this, EAdminPermission.admin).outdateResource(this);
+    // Per-user data: available to any authenticated user; invalidated on login/logout
+    appAuthService.requireAuthentication(this);
   }
 
   /**

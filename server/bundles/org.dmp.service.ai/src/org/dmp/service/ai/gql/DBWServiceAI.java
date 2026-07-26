@@ -25,32 +25,22 @@ import java.util.List;
 import java.util.Map;
 
 public interface DBWServiceAI extends DBWService {
-   @WebAction(
-      requirePermissions = {"admin"}
-   )
+   @WebAction
    WebAISettingsConfig getAiSettings() throws DBWebException;
 
-   @WebAction(
-      requirePermissions = {"admin"}
-   )
+   @WebAction
    List<WebAIEngine> getEngineConfigurations() throws DBWebException;
 
-   @WebAction(
-      requirePermissions = {"admin"}
-   )
+   @WebAction
    List<WebPropertyInfo> getEngineConfigurationParameters(WebSession var1, String var2, Map<String, Object> var3) throws DBWebException;
 
    @WebAction
    List<WebAIFunctionInfo> getFunctions(WebSession var1) throws DBWebException;
 
-   @WebAction(
-      requirePermissions = {"admin"}
-   )
+   @WebAction
    WebAISettingsConfig saveAiSettings(WebSession var1, WebAISettingsConfig var2) throws DBWebException;
 
-   @WebAction(
-      requirePermissions = {"admin"}
-   )
+   @WebAction
    boolean saveEngineConfiguration(WebSession var1, String var2, @WebParameterSecure Map<String, Object> var3) throws DBWebException;
 
    @WebAction
@@ -93,23 +83,15 @@ public interface DBWServiceAI extends DBWService {
       HttpServletRequest var1, WebSession var2, @WebObjectId String var3, DataSourceId var4, WebAiChatCompletionSettingsInput var5
    ) throws DBWebException;
 
-   @WebAction(
-      requirePermissions = {"admin"}
-   )
+   @WebAction
    WebAIToolsSettingsInfo getToolsSettings(WebSession var1) throws DBWebException;
 
-   @WebAction(
-      requirePermissions = {"admin"}
-   )
+   @WebAction
    WebAIToolboxInfo saveToolboxSettings(WebSession var1, @WebParameterSecure WebAIToolboxSettingsInput var2) throws DBWebException;
 
-   @WebAction(
-      requirePermissions = {"admin"}
-   )
+   @WebAction
    List<WebAIToolboxInfo> deleteToolbox(WebSession var1, List<String> var2) throws DBWebException;
 
-   @WebAction(
-      requirePermissions = {"admin"}
-   )
+   @WebAction
    WebAIToolsSettingsInfo setFunctionsEnabled(WebSession var1, boolean var2) throws DBWebException;
 }

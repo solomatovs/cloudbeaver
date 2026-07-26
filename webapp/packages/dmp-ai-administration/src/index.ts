@@ -8,7 +8,6 @@
 import './module.js';
 
 export * from './AiAdministrationService.js';
-export * from './AiAdministrationNavigationService.js';
 export * from './AiAdministrationTabsService.js';
 export * from './AiSettingsService.js';
 export * from './AiSettingsFormState.js';

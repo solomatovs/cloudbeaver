@@ -5,6 +5,7 @@ import org.dmp.ai.engine.AIChatMessage;
 import org.dmp.ai.engine.AIChatSession;
 import io.cloudbeaver.model.session.WebSession;
 import org.dmp.service.ai.WebAIUtils;
+import org.dmp.service.ai.usersettings.DmpAiUserContext;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -22,6 +23,20 @@ public class WSAiFunctionCallConfirmationHandler implements WSClientEventHandler
 
    public void handleEvent(SMSession session, WSAiFunctionCallConfirmationClientEvent event) throws DBException {
       if (session instanceof WebSession webSession) {
+         // WS events arrive on non-request threads: bind the user for per-user AI settings
+         DmpAiUserContext.runWithUser(webSession, () -> this.handleConfirmation(webSession, event));
+      }
+   }
+
+   private void handleConfirmation(WebSession webSession, WSAiFunctionCallConfirmationClientEvent event) {
+      try {
+         doHandleConfirmation(webSession, event);
+      } catch (DBException e) {
+         webSession.addSessionError(e);
+      }
+   }
+
+   private void doHandleConfirmation(WebSession webSession, WSAiFunctionCallConfirmationClientEvent event) throws DBException {
          AIChatSession chatSession = WebAIUtils.findAiChatSession(webSession);
          if (chatSession == null) {
             webSession.addSessionError(new DBException("Chat session '" + event.getConversationId() + "' not found."));
@@ -69,6 +84,5 @@ public class WSAiFunctionCallConfirmationHandler implements WSClientEventHandler
                );
             }
          }
-      }
    }
 }

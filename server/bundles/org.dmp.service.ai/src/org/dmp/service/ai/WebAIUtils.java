@@ -10,6 +10,7 @@ import org.dmp.service.ai.model.WebAIMessage;
 import org.dmp.service.ai.model.WebAiChatResponseConsumer;
 import org.dmp.service.ai.model.events.WSAiChatMessageErrorEvent;
 import org.dmp.service.ai.model.events.WSAiChatMessageEvent;
+import org.dmp.service.ai.usersettings.DmpAiUserContext;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -107,11 +108,13 @@ public class WebAIUtils {
       CompletableFuture<AIChatConversation> result = new CompletableFuture<>();
       RuntimeUtils.scheduleJob(
          jobName,
-         monitor -> {
+         // The job (and the reactor whenComplete callback) runs on non-request threads:
+         // bind the session's user so per-user AI settings resolve there too.
+         monitor -> DmpAiUserContext.runWithUser(webSession, () -> {
             try {
                AIChatResponseConsumer subscriber = new WebAiChatResponseConsumer(conversation, webSession, aiChatSession);
                aiChatSession.processAICompletion(monitor, conversation, subscriber, getConversationSettings(aiChatSession, conversation), confirmation)
-                  .whenComplete((submittedConversation, error) -> {
+                  .whenComplete((submittedConversation, error) -> DmpAiUserContext.runWithUser(webSession, () -> {
                      // Async (stream mode) completion: make sure the flag is gone once the turn is finished
                      webSession.removeAttribute(getWaitingAttr(conversation));
                      if (error != null) {
@@ -119,7 +122,7 @@ public class WebAIUtils {
                      } else {
                         result.complete(submittedConversation);
                      }
-                  });
+                  }));
             } catch (Throwable e) {
                // Any failure (not only DBException) must reset the waiting flag and notify the client
                log.error("Error processing AI completion", e);
@@ -131,7 +134,7 @@ public class WebAIUtils {
             } finally {
                webSession.removeAttribute(getWaitingAttr(conversation));
             }
-         }
+         })
       );
       return result;
    }

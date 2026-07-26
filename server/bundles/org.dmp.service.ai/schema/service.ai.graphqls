@@ -1,4 +1,4 @@
-# AI admin queries
+# AI queries (per-user settings)
 enum AIMessageType {
     SYSTEM,
     USER,
@@ -44,7 +44,8 @@ enum AIToolboxStatus @since(version: "26.0.4") {
 }
 
 type AISettingsInfo @since(version: "23.2.2") {
-    activeEngine: ID!
+    "Null when the user has not configured an AI engine yet"
+    activeEngine: ID
     ragEnabled: Boolean!
     "Language that is used as a default for AI responses"
     language: String
@@ -254,7 +255,7 @@ extend type Query @since(version: "23.2.2") {
     aiListEngines: [AIEngineInfo!]
     "Return the list of available AI functions."
     aiListFunctions: [AIFunction!] @since(version: "26.0.4")
-    "Returns the global AI settings."
+    "Returns the current user's AI settings."
     aiSettings: AISettingsInfo!
     "Returns the properties of the specified AI engine for displaying it in the UI. In case settings are passed, fills it with defaults and returns back."
     aiListEngineProperties(engineId : ID!, settings : AIEngineConfig): [ObjectPropertyInfo!]!
@@ -267,12 +268,12 @@ extend type Query @since(version: "23.2.2") {
     "Returns AI settings for the specified connection."
     aiDataSourceSettings(dataSourceId: DataSourceIdInput!): AIDataSourceSettingsInfo! @since(version: "25.3.3")
 
-    "Returns available AI tool servers and their tools for administration."
+    "Returns the current user's AI tool servers and their tools."
     aiToolsSettings: AIToolsSettingsInfo! @since(version: "26.0.4")
 }
 
 extend type Mutation @since(version: "23.2.2") {
-    "Saves the global AI settings (active AI engine)."
+    "Saves the current user's AI settings (active AI engine)."
     aiSaveSettings(settings: AISettingsConfig!): AISettingsInfo!
     "Saves the configuration of the specified AI engine."
     aiSaveEngineConfiguration(engineId : ID!, settings : AIEngineConfig!): Boolean!
@@ -325,6 +326,6 @@ extend type Mutation @since(version: "23.2.2") {
     "Deletes MCP server configurations."
     aiDeleteToolbox(toolboxIds: [ID!]!): [AIToolboxInfo!]! @since(version: "26.0.4")
 
-    "Enables or disables all AI tools globally."
+    "Enables or disables all AI tools for the current user."
     aiSetFunctionsEnabled(enabled: Boolean!): AIToolsSettingsInfo! @since(version: "26.0.5")
 }

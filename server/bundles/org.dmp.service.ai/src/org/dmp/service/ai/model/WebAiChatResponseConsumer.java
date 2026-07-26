@@ -8,6 +8,7 @@ import io.cloudbeaver.model.session.WebSession;
 import org.dmp.service.ai.model.events.WSAiChatMessageChunkEvent;
 import org.dmp.service.ai.model.events.WSAiChatMessageErrorEvent;
 import org.dmp.service.ai.model.events.WSAiChatMessageEvent;
+import org.dmp.service.ai.usersettings.DmpAiUserContext;
 import java.util.List;
 import org.jkiss.dbeaver.model.ai.AIMessage;
 import org.jkiss.dbeaver.model.ai.AIMessageMeta;
@@ -37,50 +38,65 @@ public class WebAiChatResponseConsumer implements AIChatResponseConsumer {
       }
    }
 
+   // All callbacks below are invoked from reactor (streaming) threads; bind the session's
+   // user so any settings read down the stack (e.g. stats logging) resolves per-user.
+
    public void nextMessageChunk(String item) {
-      this.ensureMessageStarted();
-      this.responseBuilder.append(item);
-      this.webSession.addSessionEvent(new WSAiChatMessageChunkEvent(this.conversation.getId(), this.conversation.getNextMessageId(), item, false));
+      DmpAiUserContext.runWithUser(this.webSession, () -> {
+         this.ensureMessageStarted();
+         this.responseBuilder.append(item);
+         this.webSession.addSessionEvent(new WSAiChatMessageChunkEvent(this.conversation.getId(), this.conversation.getNextMessageId(), item, false));
+      });
    }
 
    public void nextReasoningChunk(String item) {
-      this.ensureMessageStarted();
-      this.webSession.addSessionEvent(new WSAiChatMessageChunkEvent(this.conversation.getId(), this.conversation.getNextMessageId(), item, false, true));
+      DmpAiUserContext.runWithUser(this.webSession, () -> {
+         this.ensureMessageStarted();
+         this.webSession.addSessionEvent(new WSAiChatMessageChunkEvent(this.conversation.getId(), this.conversation.getNextMessageId(), item, false, true));
+      });
    }
 
    public void processFunctionCall(AIMessage fcMessage) {
-      AIChatMessage chatMessage = this.conversation.addMessage(fcMessage);
-      WebAIMessage webMessage = new WebAIMessage(chatMessage, this.conversation);
-      this.webSession.addSessionEvent(new WSAiChatMessageEvent(webMessage));
-      this.chatSession.notifyMessageAdd(this.conversation, chatMessage);
+      DmpAiUserContext.runWithUser(this.webSession, () -> {
+         AIChatMessage chatMessage = this.conversation.addMessage(fcMessage);
+         WebAIMessage webMessage = new WebAIMessage(chatMessage, this.conversation);
+         this.webSession.addSessionEvent(new WSAiChatMessageEvent(webMessage));
+         this.chatSession.notifyMessageAdd(this.conversation, chatMessage);
+      });
    }
 
    public void warning(String message) {
-      AIChatMessage chatMessage = this.conversation.addMessage(AIMessage.warningMessage(message));
-      this.webSession.addSessionEvent(new WSAiChatMessageEvent(new WebAIMessage(chatMessage, this.conversation)));
+      DmpAiUserContext.runWithUser(this.webSession, () -> {
+         AIChatMessage chatMessage = this.conversation.addMessage(AIMessage.warningMessage(message));
+         this.webSession.addSessionEvent(new WSAiChatMessageEvent(new WebAIMessage(chatMessage, this.conversation)));
+      });
    }
 
    public void error(Throwable throwable) {
-      AIChatMessage errorMessage = this.conversation.addMessage(AIMessage.errorMessage(throwable));
-      if (this.responseBuilder.isEmpty()) {
-         this.webSession.addSessionEvent(new WSAiChatMessageEvent(new WebAIMessage(errorMessage, this.conversation)));
-      }
+      DmpAiUserContext.runWithUser(this.webSession, () -> {
+         AIChatMessage errorMessage = this.conversation.addMessage(AIMessage.errorMessage(throwable));
+         if (this.responseBuilder.isEmpty()) {
+            this.webSession.addSessionEvent(new WSAiChatMessageEvent(new WebAIMessage(errorMessage, this.conversation)));
+         }
 
-      // Always notify the client about the failure so it can reset the waiting state
-      // (see BE-2: cb_ai_chat_message_error must be sent on any LLM error).
-      this.webSession.addSessionEvent(new WSAiChatMessageErrorEvent(this.conversation.getId(), errorMessage.id(), throwable));
-      this.chatSession.notifyMessageAdd(this.conversation, errorMessage);
+         // Always notify the client about the failure so it can reset the waiting state
+         // (see BE-2: cb_ai_chat_message_error must be sent on any LLM error).
+         this.webSession.addSessionEvent(new WSAiChatMessageErrorEvent(this.conversation.getId(), errorMessage.id(), throwable));
+         this.chatSession.notifyMessageAdd(this.conversation, errorMessage);
+      });
    }
 
    public void complete(List<AIMessageMeta> meta, boolean finishConversation) {
-      if (!this.responseBuilder.isEmpty()) {
-         AIChatMessage responseMessage = this.conversation.addMessage(AIMessage.assistantMessage(this.responseBuilder.toString(), meta));
-         this.chatSession.notifyMessageAdd(this.conversation, responseMessage);
-         this.webSession.addSessionEvent(new WSAiChatMessageChunkEvent(this.conversation.getId(), responseMessage.id(), null, true));
-      }
+      DmpAiUserContext.runWithUser(this.webSession, () -> {
+         if (!this.responseBuilder.isEmpty()) {
+            AIChatMessage responseMessage = this.conversation.addMessage(AIMessage.assistantMessage(this.responseBuilder.toString(), meta));
+            this.chatSession.notifyMessageAdd(this.conversation, responseMessage);
+            this.webSession.addSessionEvent(new WSAiChatMessageChunkEvent(this.conversation.getId(), responseMessage.id(), null, true));
+         }
 
-      // Mirror AIChatSessionResponseConsumer: finish the conversation turn so that
-      // AIChatConversation.finishFuture completes and pending submissions can be chained.
-      this.conversation.promptProcessed(finishConversation);
+         // Mirror AIChatSessionResponseConsumer: finish the conversation turn so that
+         // AIChatConversation.finishFuture completes and pending submissions can be chained.
+         this.conversation.promptProcessed(finishConversation);
+      });
    }
 }

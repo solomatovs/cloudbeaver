@@ -4,6 +4,7 @@
  *
  * Licensed under the Apache License, Version 2.0.
  */
+import { AppAuthService } from '@cloudbeaver/core-authentication';
 import { injectable } from '@cloudbeaver/core-di';
 import { CachedDataResource } from '@cloudbeaver/core-resource';
 import { GraphQLService } from '@cloudbeaver/core-sdk';
@@ -13,17 +14,23 @@ export interface IAIToolboxSettings {
 }
 
 /**
- * Global toolbox settings for the MCP client - currently only the global
+ * Current user's toolbox settings for the MCP client - currently only the
  * "functions enabled" toggle that enables/disables AI tool (function) calling.
  */
-@injectable(() => [GraphQLService])
+@injectable(() => [GraphQLService, AppAuthService])
 export class AIToolboxSettingsResource extends CachedDataResource<IAIToolboxSettings> {
   get functionsEnabled(): boolean {
     return this.data.functionsEnabled;
   }
 
-  constructor(private readonly graphQLService: GraphQLService) {
+  constructor(
+    private readonly graphQLService: GraphQLService,
+    appAuthService: AppAuthService,
+  ) {
     super(() => ({ functionsEnabled: false }));
+
+    // Per-user data: invalidated on login/logout so one user never sees another's cache
+    appAuthService.requireAuthentication(this);
   }
 
   async setFunctionsEnabled(enabled: boolean): Promise<void> {

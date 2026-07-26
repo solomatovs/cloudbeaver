@@ -4,24 +4,25 @@
  *
  * Licensed under the Apache License, Version 2.0.
  */
+import { AppAuthService } from '@cloudbeaver/core-authentication';
 import { injectable } from '@cloudbeaver/core-di';
 import { CachedDataResource } from '@cloudbeaver/core-resource';
-import { EAdminPermission, SessionPermissionsResource } from '@cloudbeaver/core-root';
 import { type AiEngineInfo, GraphQLService } from '@cloudbeaver/core-sdk';
 
 /**
  * List of AI engines available on the server ({ id, name }).
- * Requires administrator permission.
+ * Available to any authenticated user.
  */
-@injectable(() => [GraphQLService, SessionPermissionsResource])
+@injectable(() => [GraphQLService, AppAuthService])
 export class EnginesResource extends CachedDataResource<AiEngineInfo[]> {
   constructor(
     private readonly graphQLService: GraphQLService,
-    sessionPermissionsResource: SessionPermissionsResource,
+    appAuthService: AppAuthService,
   ) {
     super(() => []);
 
-    sessionPermissionsResource.require(this, EAdminPermission.admin).outdateResource(this);
+    // Per-user data: available to any authenticated user; invalidated on login/logout
+    appAuthService.requireAuthentication(this);
   }
 
   protected async loader(): Promise<AiEngineInfo[]> {

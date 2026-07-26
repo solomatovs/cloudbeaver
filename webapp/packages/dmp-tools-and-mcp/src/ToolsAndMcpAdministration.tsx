@@ -6,7 +6,6 @@
  */
 import { observer } from 'mobx-react-lite';
 
-import type { AdministrationItemContentProps } from '@cloudbeaver/core-administration';
 import { ColoredContainer, Container, FieldCheckbox, Group, Loader, ToolsAction, ToolsPanel, useResource, useTranslate } from '@cloudbeaver/core-blocks';
 import { useService } from '@cloudbeaver/core-di';
 import { NotificationService } from '@cloudbeaver/core-events';
@@ -18,7 +17,7 @@ import { McpServerOptionsPanelService, MCP_SERVER_CREATE_ITEM } from './McpServe
 import { McpServersGrid } from './McpServersGrid.js';
 import { McpServersResource } from './McpServersResource.js';
 
-export const ToolsAndMcpAdministration: TabContainerPanelComponent<AdministrationItemContentProps> = observer(function ToolsAndMcpAdministration() {
+export const ToolsAndMcpAdministration: TabContainerPanelComponent = observer(function ToolsAndMcpAdministration() {
   const translate = useTranslate();
   const notificationService = useService(NotificationService);
   const mcpServerOptionsPanelService = useService(McpServerOptionsPanelService);

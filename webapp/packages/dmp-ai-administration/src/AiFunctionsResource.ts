@@ -6,24 +6,24 @@
  */
 import { action, makeObservable, observable } from 'mobx';
 
+import { AppAuthService } from '@cloudbeaver/core-authentication';
 import { injectable } from '@cloudbeaver/core-di';
 import { CachedDataResource } from '@cloudbeaver/core-resource';
-import { EAdminPermission, SessionPermissionsResource } from '@cloudbeaver/core-root';
 import { type AiFunction, GraphQLService } from '@cloudbeaver/core-sdk';
 
 /**
  * List of AI functions (id, name, description, icon, system) and the global
  * functions/MCP enabled toggle. `system` distinguishes built-in (auto-confirmed)
  * functions from external/MCP ones.
- * Requires administrator permission.
+ * Available to any authenticated user.
  */
-@injectable(() => [GraphQLService, SessionPermissionsResource])
+@injectable(() => [GraphQLService, AppAuthService])
 export class AiFunctionsResource extends CachedDataResource<AiFunction[]> {
   functionsEnabled: boolean;
 
   constructor(
     private readonly graphQLService: GraphQLService,
-    sessionPermissionsResource: SessionPermissionsResource,
+    appAuthService: AppAuthService,
   ) {
     super(() => []);
 
@@ -34,7 +34,8 @@ export class AiFunctionsResource extends CachedDataResource<AiFunction[]> {
       setFunctionsEnabled: action,
     });
 
-    sessionPermissionsResource.require(this, EAdminPermission.admin).outdateResource(this);
+    // Per-user data: available to any authenticated user; invalidated on login/logout
+    appAuthService.requireAuthentication(this);
   }
 
   async setFunctionsEnabled(enabled: boolean): Promise<void> {

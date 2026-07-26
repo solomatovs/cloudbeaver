@@ -22,8 +22,8 @@ import io.cloudbeaver.model.WebConnectionInfo;
 import io.cloudbeaver.model.WebPropertyInfo;
 import io.cloudbeaver.model.session.WebAsyncTaskProcessor;
 import io.cloudbeaver.model.session.WebSession;
-import io.cloudbeaver.server.CBApplication;
 import org.dmp.service.ai.WebAIUtils;
+import org.dmp.service.ai.usersettings.DmpAiUserContext;
 import org.dmp.service.ai.model.SystemMessageType;
 import org.dmp.service.ai.model.WebAIChatConversation;
 import org.dmp.service.ai.model.WebAIChatConversationMetrics;
@@ -178,12 +178,6 @@ public class WebServiceAI implements DBWServiceAI {
    public WebAISettingsConfig saveAiSettings(WebSession webSession, WebAISettingsConfig config) throws DBWebException {
       this.validateAiPluginEnabled();
 
-      try {
-         setAiLanguage(webSession, config.getLanguage());
-      } catch (DBException var5) {
-         throw new DBWebException("Error when saving AI language", var5);
-      }
-
       String activeEngine = config.getActiveEngine();
       if (AIEngineRegistry.getInstance().getEngineDescriptor(activeEngine) == null) {
          throw new DBWebException("Invalid AI engine configuration ID " + activeEngine);
@@ -193,6 +187,11 @@ public class WebServiceAI implements DBWServiceAI {
             aiSettings.setDefaultConfiguration(getOrCreateProfile(aiSettings, activeEngine));
          } catch (DBException e) {
             throw new DBWebException("Error activating AI engine " + activeEngine, e);
+         }
+         // Per-user response language lives in the user's AI settings (not in the global
+         // product configuration as before).
+         if (config.getLanguage() != null) {
+            aiSettings.setProperty("ai.language", CommonUtils.isEmpty(config.getLanguage()) ? null : config.getLanguage());
          }
          AISettingsManager.getInstance().saveSettings();
          this.addAISettingsChangedEvent(webSession);
@@ -229,20 +228,22 @@ public class WebServiceAI implements DBWServiceAI {
             monitor.subTask("Perform query completion for " + request);
 
             try {
-               WebSQLProcessor processor = contextInfo.getProcessor();
-               DBSLogicalDataSource lDataSource = new DBSLogicalDataSource(processor.getConnection().getDataSourceContainer(), "AI logical wrapper", null);
-               AIDatabaseContext dbContext = new Builder(lDataSource).setExecutionContext(processor.getExecutionContext()).build();
-               AIAssistant assistant = AIAssistantRegistry.getInstance().getAssistant(webSession.getWorkspace());
-               AIFunctionContext fc = new AIFunctionContext(monitor, dbContext, new AIPromptGenerateSql());
-               AIMessage userMessage = AIMessage.userMessage(request);
-               AIConfigurationProfile profile = AISettingsManager.getInstance().getSettings().getDefaultConfiguration();
-               AIAssistantResponse result = assistant.generateText(monitor, profile, fc, List.of(userMessage));
-               if (result.isText()) {
-                  this.result = AITextUtils.extractGeneratedSqlQuery(monitor, dbContext, userMessage, result.getText());
-               } else {
-                  this.result = "";
-               }
-            } catch (DBException var12) {
+               // Async task runs on a worker thread: bind the user for per-user AI settings
+               this.result = DmpAiUserContext.withUser(webSession, () -> {
+                  WebSQLProcessor processor = contextInfo.getProcessor();
+                  DBSLogicalDataSource lDataSource = new DBSLogicalDataSource(processor.getConnection().getDataSourceContainer(), "AI logical wrapper", null);
+                  AIDatabaseContext dbContext = new Builder(lDataSource).setExecutionContext(processor.getExecutionContext()).build();
+                  AIAssistant assistant = AIAssistantRegistry.getInstance().getAssistant(webSession.getWorkspace());
+                  AIFunctionContext fc = new AIFunctionContext(monitor, dbContext, new AIPromptGenerateSql());
+                  AIMessage userMessage = AIMessage.userMessage(request);
+                  AIConfigurationProfile profile = AISettingsManager.getInstance().getSettings().getDefaultConfiguration();
+                  AIAssistantResponse aiResponse = assistant.generateText(monitor, profile, fc, List.of(userMessage));
+                  if (aiResponse.isText()) {
+                     return AITextUtils.extractGeneratedSqlQuery(monitor, dbContext, userMessage, aiResponse.getText());
+                  }
+                  return "";
+               });
+            } catch (Exception var12) {
                throw new InvocationTargetException(var12);
             } finally {
                monitor.done();
@@ -903,14 +904,12 @@ public class WebServiceAI implements DBWServiceAI {
       }
    }
 
-   private static void setAiLanguage(WebSession webSession, String language) throws DBException {
-      if (language != null) {
-         CBApplication.getInstance().saveProductConfiguration(webSession, Map.of("ai.language", language));
-      }
-   }
-
    private static String getAiLanguage() {
-      return DBWorkbench.getPlatform().getPreferenceStore().getString("ai.language");
+      String language = AISettingsManager.getInstance().getSettings().getProperty("ai.language");
+      if (CommonUtils.isEmpty(language)) {
+         language = DBWorkbench.getPlatform().getPreferenceStore().getString("ai.language");
+      }
+      return language;
    }
 
    private static String activeEngineId(AISettings settings) {
