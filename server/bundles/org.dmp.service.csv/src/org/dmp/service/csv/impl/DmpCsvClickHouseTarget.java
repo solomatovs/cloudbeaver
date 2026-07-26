@@ -56,6 +56,10 @@ public class DmpCsvClickHouseTarget implements DmpCsvImportTarget {
 
     @Override
     public String quoteIdent(String name) {
+        return quoteChIdent(name);
+    }
+
+    static String quoteChIdent(String name) {
         return '`' + name.replace("\\", "\\\\").replace("`", "\\`") + '`';
     }
 
@@ -115,6 +119,10 @@ public class DmpCsvClickHouseTarget implements DmpCsvImportTarget {
             // back to a count() delta around the insert
             long countBefore = countRows(session, database, tableName);
             try {
+                if (!hasStreamingClient(original)) {
+                    throw new DBException("The ClickHouse driver of this connection does not expose the streaming"
+                        + " client (clickhouse-jdbc 0.9+, jdbc-v2 is required)");
+                }
                 long written = insertViaClient(original, database, tableName, settings, utf8Stream);
                 if (written > 0) {
                     return written;
@@ -153,6 +161,27 @@ public class DmpCsvClickHouseTarget implements DmpCsvImportTarget {
         return -1;
     }
 
+    /** jdbc-v2 exposes the streaming client; the v1/legacy drivers do not. */
+    private static boolean hasStreamingClient(Connection chConnection) {
+        try {
+            chConnection.getClass().getMethod("getClient");
+            return true;
+        } catch (NoSuchMethodException e) {
+            return false;
+        }
+    }
+
+    private List<String> quotedColumns(DmpCsvImportSettings settings) throws DBException {
+        List<String> columns = new ArrayList<>();
+        for (String column : settings.getColumns().keySet()) {
+            columns.add(quoteIdent(column));
+        }
+        if (columns.isEmpty()) {
+            throw new DBException("No columns detected/provided for the import");
+        }
+        return columns;
+    }
+
     /**
      * client-v2 streaming insert via reflection (the driver sits in its own
      * classloader): connection.getClient().insert(table, columns, stream,
@@ -165,13 +194,7 @@ public class DmpCsvClickHouseTarget implements DmpCsvImportTarget {
         DmpCsvImportSettings settings,
         InputStream stream
     ) throws Exception {
-        Method getClient;
-        try {
-            getClient = chConnection.getClass().getMethod("getClient");
-        } catch (NoSuchMethodException e) {
-            throw new DBException("The ClickHouse driver of this connection does not expose the streaming client"
-                + " (clickhouse-jdbc 0.9+, jdbc-v2 is required)");
-        }
+        Method getClient = chConnection.getClass().getMethod("getClient");
         getClient.setAccessible(true);
         Object client = getClient.invoke(chConnection);
 
@@ -211,13 +234,7 @@ public class DmpCsvClickHouseTarget implements DmpCsvImportTarget {
         // US/European dates go in as-is; the server parses them leniently
         serverSetting.invoke(insertSettings, "date_time_input_format", "best_effort");
 
-        List<String> columns = new ArrayList<>();
-        for (String column : settings.getColumns().keySet()) {
-            columns.add(quoteIdent(column));
-        }
-        if (columns.isEmpty()) {
-            throw new DBException("No columns detected/provided for the import");
-        }
+        List<String> columns = quotedColumns(settings);
 
         Method insert = client.getClass()
             .getMethod("insert", String.class, List.class, InputStream.class, formatClass, settingsClass);
