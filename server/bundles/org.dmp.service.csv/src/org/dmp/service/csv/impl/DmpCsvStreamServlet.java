@@ -143,11 +143,20 @@ public class DmpCsvStreamServlet extends WebServiceServletBase {
                 return;
             }
 
+            // the target provider changes what the dialog shows: clickhouse gets
+            // clickhouse column types and a clickhouse CREATE TABLE template
+            String provider = request.getParameter("provider");
+            Map<String, Object> settingsMap = model.toMap();
+            if (DmpCsvClickHouseTarget.PROVIDER_ID.equals(provider) && model.getColumns() != null) {
+                settingsMap.put("columns", DmpCsvClickHouseTypes.mapColumns(model.getColumns()));
+            }
+
             Map<String, Object> analysis = new LinkedHashMap<>();
             analysis.put("event", "analyzed");
             analysis.put("uploadId", upload.getId());
-            analysis.put("settings", model.toMap());
+            analysis.put("settings", settingsMap);
             analysis.put("headers", analyzer.getHeaders());
+            analysis.put("ddlTemplate", DmpCsvStreamImport.defaultDdlTemplate(provider));
             // hands the settings over to the waiting GET; the body is still untouched
             upload.analysis().complete(analysis);
 

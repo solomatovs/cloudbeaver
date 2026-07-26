@@ -27,7 +27,8 @@ public final class DmpCsvStreamRegistry {
         String contextId,
         String resultsId,
         String schemaNodePath,
-        String tableName
+        String tableName,
+        String ddlTemplate
     ) {
     }
 

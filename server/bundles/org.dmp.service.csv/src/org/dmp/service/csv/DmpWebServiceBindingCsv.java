@@ -34,7 +34,8 @@ public class DmpWebServiceBindingCsv extends WebServiceBindingBase<DBWServiceDmp
             getArgument(env, "contextId"),
             getArgument(env, "resultsId"),
             getArgument(env, "schemaNodePath"),
-            getArgument(env, "tableName")
+            getArgument(env, "tableName"),
+            getArgument(env, "ddlTemplate")
         ));
     }
 

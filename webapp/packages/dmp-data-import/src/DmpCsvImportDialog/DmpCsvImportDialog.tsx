@@ -21,6 +21,7 @@ import {
   InputField,
   InputFiles,
   Loader,
+  Textarea,
   Table,
   TableBody,
   TableColumnHeader,
@@ -33,13 +34,15 @@ import {
 import { useService } from '@cloudbeaver/core-di';
 import type { DialogComponent } from '@cloudbeaver/core-dialogs';
 
-import { DmpCsvImportService, type IDmpCsvSettings } from '../DmpCsvImportService.js';
+import { DmpCsvImportService, type DmpCsvProvider, type IDmpCsvSettings } from '../DmpCsvImportService.js';
 
 export interface IDmpCsvImportDialogPayload {
   /** Header subtitle: schema name for a new table, table name for an existing one. */
   target: string;
   /** New table (name + column types are editable) or an existing one (format only). */
   newTable: boolean;
+  /** Streamed import sink of the connection: postgres COPY / clickhouse insert. */
+  provider: DmpCsvProvider;
 }
 
 export interface IDmpCsvImportDialogResult {
@@ -47,6 +50,8 @@ export interface IDmpCsvImportDialogResult {
   fileName: string;
   settings: IDmpCsvSettings;
   tableName: string;
+  /** User-edited CREATE TABLE template (new-table mode; empty = server default). */
+  ddlTemplate?: string;
 }
 
 interface IColumnState {
@@ -67,6 +72,7 @@ interface IDialogState {
   escape: string;
   header: boolean;
   columns: IColumnState[];
+  ddlTemplate: string;
 }
 
 // tab/newline are shown escaped in the input fields
@@ -114,6 +120,7 @@ export const DmpCsvImportDialog: DialogComponent<IDmpCsvImportDialogPayload, IDm
       escape: '',
       header: true,
       columns: [],
+      ddlTemplate: '',
     }),
     {
       file: observable.ref,
@@ -128,6 +135,7 @@ export const DmpCsvImportDialog: DialogComponent<IDmpCsvImportDialogPayload, IDm
       escape: observable.ref,
       header: observable.ref,
       columns: observable,
+      ddlTemplate: observable.ref,
     },
     false,
   );
@@ -137,8 +145,13 @@ export const DmpCsvImportDialog: DialogComponent<IDmpCsvImportDialogPayload, IDm
     state.analyzing = true;
     state.error = null;
     try {
-      // existing table: keep the header names as they are in the file
-      const result = await service.uploadAndAnalyze(file, payload.newTable ? undefined : { rawHeaders: 'true' });
+      // existing table: keep the header names as they are in the file;
+      // the provider drives the column types and DDL template in the response
+      const overrides: Record<string, string> = { provider: payload.provider };
+      if (!payload.newTable) {
+        overrides['rawHeaders'] = 'true';
+      }
+      const result = await service.uploadAndAnalyze(file, overrides);
       state.uploadId = result.uploadId;
       state.settings = result.settings;
       state.tableName = fileNameToTableName(file.name);
@@ -148,6 +161,7 @@ export const DmpCsvImportDialog: DialogComponent<IDmpCsvImportDialogPayload, IDm
       state.escape = displayControlChars(result.settings.escape);
       state.header = result.settings.header !== false;
       state.columns = Object.entries(result.settings.columns ?? {}).map(([name, type]) => observable({ name, type: String(type) }));
+      state.ddlTemplate = result.ddlTemplate ?? '';
     } catch (exception: any) {
       state.error = exception?.message ?? String(exception);
     } finally {
@@ -179,6 +193,7 @@ export const DmpCsvImportDialog: DialogComponent<IDmpCsvImportDialogPayload, IDm
       fileName: state.file?.name ?? '',
       settings,
       tableName: state.tableName,
+      ddlTemplate: payload.newTable && state.ddlTemplate.trim() ? state.ddlTemplate : undefined,
     });
   }
 
@@ -191,8 +206,11 @@ export const DmpCsvImportDialog: DialogComponent<IDmpCsvImportDialogPayload, IDm
     rejectDialog();
   }
 
+  // the dialog keeps its width and grows downwards together with the template
+  const ddlRows = Math.min(20, Math.max(6, state.ddlTemplate.split('\n').length + 1));
+
   return (
-    <CommonDialogWrapper size="large" fixedSize>
+    <CommonDialogWrapper size="large" fixedWidth>
       <CommonDialogHeader
         title={translate('dmp_data_import_title')}
         subTitle={state.file ? `${payload.target} • ${state.file.name}` : payload.target}
@@ -244,6 +262,9 @@ export const DmpCsvImportDialog: DialogComponent<IDmpCsvImportDialogPayload, IDm
               <FieldCheckbox id="dmp-csv-import-header" name="header" state={state}>
                 {translate('dmp_data_import_has_header')}
               </FieldCheckbox>
+              {payload.provider === 'clickhouse' && !!state.encoding && !state.encoding.startsWith('utf-8') && (
+                <Container>{translate('dmp_data_import_clickhouse_utf8_note')}</Container>
+              )}
             </Group>
             {payload.newTable && (
               <Group box>
@@ -265,6 +286,12 @@ export const DmpCsvImportDialog: DialogComponent<IDmpCsvImportDialogPayload, IDm
                   ))}
                 </TableBody>
                 </Table>
+              </Group>
+            )}
+            {payload.newTable && (
+              <Group gap>
+                <GroupTitle>{translate('dmp_data_import_ddl_template')}</GroupTitle>
+                <Textarea name="ddlTemplate" rows={ddlRows} state={state} description={translate('dmp_data_import_ddl_template_hint')} />
               </Group>
             )}
           </Container>

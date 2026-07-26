@@ -28,10 +28,14 @@ export interface IDmpCsvSettings {
   [key: string]: any;
 }
 
+export type DmpCsvProvider = 'postgresql' | 'clickhouse';
+
 export interface IDmpCsvAnalyzeResult {
   uploadId: string;
   settings: IDmpCsvSettings;
   headers: string[] | null;
+  /** Default CREATE TABLE template for the connection's provider (new-table mode). */
+  ddlTemplate: string | null;
 }
 
 const IMPORT_MUTATION = `
@@ -43,7 +47,8 @@ const IMPORT_MUTATION = `
     $contextId: ID,
     $resultsId: ID,
     $schemaNodePath: String,
-    $tableName: String
+    $tableName: String,
+    $ddlTemplate: String
   ) {
     taskInfo: dmpCsvImport(
       projectId: $projectId,
@@ -53,7 +58,8 @@ const IMPORT_MUTATION = `
       contextId: $contextId,
       resultsId: $resultsId,
       schemaNodePath: $schemaNodePath,
-      tableName: $tableName
+      tableName: $tableName,
+      ddlTemplate: $ddlTemplate
     ) {
       id
       name
@@ -71,6 +77,7 @@ export interface IDmpCsvImportArgs {
   resultsId?: string;
   schemaNodePath?: string;
   tableName?: string;
+  ddlTemplate?: string;
 }
 
 @injectable(() => [GraphQLService, AsyncTaskInfoService, NotificationService])
@@ -123,7 +130,7 @@ export class DmpCsvImportService {
     }
 
     this.uploads.set(uploadId, { upload, controller });
-    return { uploadId, settings: payload.settings, headers: payload.headers ?? null };
+    return { uploadId, settings: payload.settings, headers: payload.headers ?? null, ddlTemplate: payload.ddlTemplate ?? null };
   }
 
   /**
@@ -139,12 +146,24 @@ export class DmpCsvImportService {
 
   /**
    * Runs the import mutation and tracks the async task with a snackbar.
+   *
+   * No progress percent: the file is streamed straight into COPY / the
+   * ClickHouse insert (fetch exposes no upload-progress events, and the server
+   * does not even read the socket until the import is confirmed). Instead the
+   * snackbar gets a Cancel button that aborts the upload socket — postgres
+   * rolls the COPY back, clickhouse keeps the rows inserted so far.
    * @return true on success
    */
   async importCsv(args: IDmpCsvImportArgs, fileName: string): Promise<boolean> {
+    let cancelled = false;
     const { controller } = this.notificationService.processNotification(
       () => ProcessSnackbar,
-      {},
+      {
+        onCancel: () => {
+          cancelled = true;
+          this.abort(args.uploadId);
+        },
+      },
       { title: 'dmp_data_import_process_title', message: fileName },
     );
 
@@ -161,7 +180,7 @@ export class DmpCsvImportService {
       controller.resolve(typeof info.taskResult === 'string' ? info.taskResult : 'dmp_data_import_success');
       return true;
     } catch (exception: any) {
-      controller.reject(exception, 'dmp_data_import_fail');
+      controller.reject(exception, cancelled ? 'dmp_data_import_cancelled' : 'dmp_data_import_fail');
       return false;
     } finally {
       this.uploads.delete(args.uploadId);

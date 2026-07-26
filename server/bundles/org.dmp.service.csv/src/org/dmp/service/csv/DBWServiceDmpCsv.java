@@ -29,6 +29,7 @@ public interface DBWServiceDmpCsv extends DBWService {
         @Nullable String contextId,
         @Nullable String resultsId,
         @Nullable String schemaNodePath,
-        @Nullable String tableName
+        @Nullable String tableName,
+        @Nullable String ddlTemplate
     ) throws DBWebException;
 }

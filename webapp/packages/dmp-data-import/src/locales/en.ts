@@ -6,6 +6,7 @@
  */
 export default [
   ['dmp_data_import_action', 'Import CSV (PostgreSQL)...'],
+  ['dmp_data_import_action_clickhouse', 'Import CSV (ClickHouse)...'],
   ['dmp_data_import_title', 'CSV import'],
   ['dmp_data_import_select_file', 'Select a CSV file — encoding, delimiter, header and column types will be detected automatically'],
   ['dmp_data_import_analyzing', 'Analyzing the file...'],
@@ -19,8 +20,18 @@ export default [
   ['dmp_data_import_format_group', 'Format'],
   ['dmp_data_import_column_name', 'Column'],
   ['dmp_data_import_column_type', 'Type'],
+  ['dmp_data_import_ddl_template', 'DDL template'],
+  [
+    'dmp_data_import_ddl_template_hint',
+    'Executed as-is after substitution: ${table_path}, ${schema}, ${table}, ${columns}, ${columnNames}, ${firstColumn}. Empty = default template',
+  ],
+  [
+    'dmp_data_import_clickhouse_utf8_note',
+    'The file will be converted to UTF-8 on the fly: the ClickHouse driver accepts UTF-8 only',
+  ],
   ['dmp_data_import_import', 'Import'],
   ['dmp_data_import_process_title', 'CSV import'],
   ['dmp_data_import_success', 'CSV import finished'],
   ['dmp_data_import_fail', 'CSV import failed'],
+  ['dmp_data_import_cancelled', 'CSV import cancelled'],
 ] as [string, string][];

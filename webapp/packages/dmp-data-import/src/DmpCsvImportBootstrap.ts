@@ -19,7 +19,8 @@ import {
 import { MENU_NAV_TREE } from '@cloudbeaver/plugin-navigation-tree';
 
 import { ACTION_DMP_CSV_IMPORT } from './ACTION_DMP_CSV_IMPORT.js';
-import { DmpCsvImportService } from './DmpCsvImportService.js';
+import { ACTION_DMP_CSV_IMPORT_CLICKHOUSE } from './ACTION_DMP_CSV_IMPORT_CLICKHOUSE.js';
+import { DmpCsvImportService, type DmpCsvProvider } from './DmpCsvImportService.js';
 
 const DmpCsvImportDialog = importLazyComponent(() => import('./DmpCsvImportDialog/DmpCsvImportDialog.js').then(m => m.DmpCsvImportDialog));
 
@@ -37,8 +38,16 @@ function parseNodeIds(nodeId: string): INodeIds | null {
   return { projectId: match[1]!, connectionId: match[2]! };
 }
 
-// COPY FROM STDIN is PostgreSQL-specific, so the action is offered there only
-const POSTGRES_PROVIDER = 'postgresql';
+// the streamed import has a DB-specific sink: postgres COPY / clickhouse insert
+function driverProvider(driverId: string | undefined): DmpCsvProvider | null {
+  if (driverId?.startsWith('postgresql:')) {
+    return 'postgresql';
+  }
+  if (driverId?.startsWith('clickhouse:')) {
+    return 'clickhouse';
+  }
+  return null;
+}
 
 function isSchemaNode(node: NavNode | undefined): boolean {
   return !!node && !!node.objectFeatures.includes(EObjectFeature.schema) && parseNodeIds(node.uri) !== null;
@@ -66,49 +75,58 @@ export class DmpCsvImportBootstrap extends Bootstrap {
     super();
   }
 
-  /** The DMP streamed import works over PostgreSQL COPY only. */
-  private isPostgresNode(node: NavNode | undefined): boolean {
+  /** Streamed import provider of a schema/database tree node (null = unsupported). */
+  private nodeProvider(node: NavNode | undefined): DmpCsvProvider | null {
     if (!isSchemaNode(node) || !node?.projectId) {
-      return false;
+      return null;
     }
     const key = this.connectionInfoResource.getConnectionIdForNodeId(node.projectId, node.uri);
     const connection = key ? this.connectionInfoResource.get(key) : undefined;
-    return connection?.driverId?.startsWith(`${POSTGRES_PROVIDER}:`) ?? false;
+    return driverProvider(connection?.driverId);
   }
 
-  private isPostgresResultSet(model: any): boolean {
+  private resultSetProvider(model: any): DmpCsvProvider | null {
     const executionContext = model?.source?.executionContext?.context;
     if (!executionContext) {
-      return false;
+      return null;
     }
     const connection = this.connectionInfoResource.get({
       projectId: executionContext.projectId,
       connectionId: executionContext.connectionId,
     });
-    return connection?.driverId?.startsWith(`${POSTGRES_PROVIDER}:`) ?? false;
+    return driverProvider(connection?.driverId);
   }
 
   override register(): void {
     this.menuService.addCreator({
       menus: [MENU_NAV_TREE],
       contexts: [DATA_CONTEXT_NAV_NODE],
-      isApplicable: context => this.isPostgresNode(context.get(DATA_CONTEXT_NAV_NODE)),
-      getItems: (_context, items) => [...items, ACTION_DMP_CSV_IMPORT],
+      isApplicable: context => this.nodeProvider(context.get(DATA_CONTEXT_NAV_NODE)) !== null,
+      getItems: (context, items) => {
+        const provider = this.nodeProvider(context.get(DATA_CONTEXT_NAV_NODE));
+        return [...items, provider === 'clickhouse' ? ACTION_DMP_CSV_IMPORT_CLICKHOUSE : ACTION_DMP_CSV_IMPORT];
+      },
     });
 
     this.actionService.addHandler({
       id: 'dmp-csv-import-handler',
       contexts: [DATA_CONTEXT_NAV_NODE],
-      actions: [ACTION_DMP_CSV_IMPORT],
-      isActionApplicable: (context, action) =>
-        action === ACTION_DMP_CSV_IMPORT && this.isPostgresNode(context.get(DATA_CONTEXT_NAV_NODE)),
+      actions: [ACTION_DMP_CSV_IMPORT, ACTION_DMP_CSV_IMPORT_CLICKHOUSE],
+      isActionApplicable: (context, action) => {
+        const provider = this.nodeProvider(context.get(DATA_CONTEXT_NAV_NODE));
+        return (
+          (action === ACTION_DMP_CSV_IMPORT && provider === 'postgresql') ||
+          (action === ACTION_DMP_CSV_IMPORT_CLICKHOUSE && provider === 'clickhouse')
+        );
+      },
       handler: async (context, action) => {
-        if (action !== ACTION_DMP_CSV_IMPORT) {
+        if (action !== ACTION_DMP_CSV_IMPORT && action !== ACTION_DMP_CSV_IMPORT_CLICKHOUSE) {
           return;
         }
         const node = context.get(DATA_CONTEXT_NAV_NODE);
-        if (node) {
-          await this.importIntoSchema(node);
+        const provider = this.nodeProvider(node);
+        if (node && provider) {
+          await this.importIntoSchema(node, provider);
         }
       },
     });
@@ -121,7 +139,7 @@ export class DmpCsvImportBootstrap extends Bootstrap {
       contexts: [DATA_CONTEXT_DV_DDM, DATA_CONTEXT_DV_DDM_RESULT_INDEX],
       actions: [ACTION_IMPORT],
       isActionApplicable: (context, action) =>
-        action === ACTION_IMPORT && this.isPostgresResultSet(context.get(DATA_CONTEXT_DV_DDM)),
+        action === ACTION_IMPORT && this.resultSetProvider(context.get(DATA_CONTEXT_DV_DDM)) !== null,
       handler: async (context, action) => {
         if (action !== ACTION_IMPORT) {
           return;
@@ -139,8 +157,9 @@ export class DmpCsvImportBootstrap extends Bootstrap {
 
     const result = model.source.getResult(resultIndex);
     const executionContext = model.source.executionContext?.context;
+    const provider = this.resultSetProvider(model);
 
-    if (!result?.id || !executionContext) {
+    if (!result?.id || !executionContext || !provider) {
       this.notificationService.logError({ title: 'dmp_data_import_fail', message: 'Execution context is not available' });
       return;
     }
@@ -148,6 +167,7 @@ export class DmpCsvImportBootstrap extends Bootstrap {
     const { status, result: dialogResult } = await this.commonDialogService.open(DmpCsvImportDialog, {
       target: model.name ?? model.id,
       newTable: false,
+      provider,
     });
 
     if (status !== DialogueStateResult.Resolved || !dialogResult) {
@@ -171,7 +191,7 @@ export class DmpCsvImportBootstrap extends Bootstrap {
     }
   }
 
-  private async importIntoSchema(node: NavNode): Promise<void> {
+  private async importIntoSchema(node: NavNode, provider: DmpCsvProvider): Promise<void> {
     const ids = parseNodeIds(node.uri);
     if (!ids) {
       this.notificationService.logError({ title: 'dmp_data_import_fail', message: `Unsupported node id: ${node.uri}` });
@@ -181,6 +201,7 @@ export class DmpCsvImportBootstrap extends Bootstrap {
     const { status, result } = await this.commonDialogService.open(DmpCsvImportDialog, {
       target: node.name ?? node.uri,
       newTable: true,
+      provider,
     });
 
     if (status !== DialogueStateResult.Resolved || !result) {
@@ -195,6 +216,7 @@ export class DmpCsvImportBootstrap extends Bootstrap {
         settings: result.settings,
         schemaNodePath: node.uri,
         tableName: result.tableName,
+        ddlTemplate: result.ddlTemplate,
       },
       result.fileName,
     );

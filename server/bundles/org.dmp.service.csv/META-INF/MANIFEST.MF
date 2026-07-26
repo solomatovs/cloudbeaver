@@ -8,9 +8,11 @@ Bundle-Release-Date: 20260724
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-ActivationPolicy: lazy
 Require-Bundle: io.cloudbeaver.server.ce,
+ io.cloudbeaver.service.security,
  org.jkiss.dbeaver.data.transfer,
  org.jkiss.dbeaver.registry,
  org.dmp.data.transfer.csv,
+ org.dmp.sm.permissions,
  com.google.gson
 Export-Package: org.dmp.service.csv
 Automatic-Module-Name: org.dmp.service.csv

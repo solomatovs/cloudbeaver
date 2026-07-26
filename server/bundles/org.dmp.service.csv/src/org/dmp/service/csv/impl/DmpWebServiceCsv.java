@@ -3,11 +3,16 @@
  */
 package org.dmp.service.csv.impl;
 
+import io.cloudbeaver.DBWConstants;
 import io.cloudbeaver.DBWebException;
 import io.cloudbeaver.model.WebAsyncTaskInfo;
 import io.cloudbeaver.model.session.WebAsyncTaskProcessor;
 import io.cloudbeaver.model.session.WebSession;
+import io.cloudbeaver.server.WebAppUtils;
+import io.cloudbeaver.service.security.EmbeddedSecurityControllerFactory;
+import io.cloudbeaver.service.security.db.CBDatabase;
 import org.dmp.service.csv.DBWServiceDmpCsv;
+import org.dmp.sm.permissions.DmpGlobalPermissionsController;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
@@ -15,6 +20,7 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.utils.CommonUtils;
 
 import java.lang.reflect.InvocationTargetException;
+import java.sql.Connection;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 
@@ -38,7 +44,8 @@ public class DmpWebServiceCsv implements DBWServiceDmpCsv {
         @Nullable String contextId,
         @Nullable String resultsId,
         @Nullable String schemaNodePath,
-        @Nullable String tableName
+        @Nullable String tableName,
+        @Nullable String ddlTemplate
     ) throws DBWebException {
         DmpCsvStreamRegistry.Upload upload = DmpCsvStreamRegistry.require(webSession, uploadId);
 
@@ -50,9 +57,15 @@ public class DmpWebServiceCsv implements DBWServiceDmpCsv {
         if (newTable && CommonUtils.isEmpty(tableName)) {
             throw new DBWebException("tableName is required for a new table import");
         }
+        // creating a table is DDL: on top of the import permission (checked by the
+        // upload servlet) the new-table mode requires the script execution grant
+        if (newTable && !hasScriptExecutePermission(webSession)) {
+            throw new DBWebException(
+                "Import into a new table requires the 'SQL script execution' permission");
+        }
 
         DmpCsvStreamRegistry.Decision decision = new DmpCsvStreamRegistry.Decision(
-            settings, projectId, connectionId, contextId, resultsId, schemaNodePath, tableName);
+            settings, projectId, connectionId, contextId, resultsId, schemaNodePath, tableName, ddlTemplate);
 
         if (!upload.decision().complete(decision)) {
             throw new DBWebException("This upload was already confirmed");
@@ -75,5 +88,38 @@ public class DmpWebServiceCsv implements DBWServiceDmpCsv {
             }
         };
         return webSession.createAndRunAsyncTask("DMP CSV import", runnable);
+    }
+
+    /**
+     * DMP global permission check (the stock WebSession.hasGlobalPermission is a
+     * CE stub): admins pass, other subjects need the granted/default
+     * permission.sql.script.execution from the DMP permission store. Fails closed.
+     */
+    private static boolean hasScriptExecutePermission(WebSession session) {
+        try {
+            if (session.getSessionPermissions().contains(DBWConstants.PERMISSION_ADMIN)) {
+                return true;
+            }
+            CBDatabase db = EmbeddedSecurityControllerFactory.getDbInstance();
+            if (db == null) {
+                log.warn("DMP CSV import: internal database is not initialized, denying DDL");
+                return false;
+            }
+            DmpGlobalPermissionsController controller = new DmpGlobalPermissionsController();
+            try (Connection dbCon = db.openConnection()) {
+                String userId = session.getUserId();
+                if (userId == null || session.getUser() == null) {
+                    String anonymousTeam =
+                        WebAppUtils.getWebApplication().getAppConfiguration().getAnonymousUserTeam();
+                    return controller.getAnonymousUserPermissions(dbCon, anonymousTeam)
+                        .contains(DBWConstants.GLOBAL_PERMISSION_SCRIPT_EXECUTE);
+                }
+                return controller.getGlobalUserPermissions(dbCon, userId)
+                    .contains(DBWConstants.GLOBAL_PERMISSION_SCRIPT_EXECUTE);
+            }
+        } catch (Exception e) {
+            log.warn("DMP CSV import: script execution permission check failed, denying DDL", e);
+            return false;
+        }
     }
 }

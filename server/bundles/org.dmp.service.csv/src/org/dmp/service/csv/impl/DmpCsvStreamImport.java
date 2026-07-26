@@ -27,13 +27,30 @@ import java.io.InputStream;
 
 /**
  * Runs the confirmed import on the upload thread, consuming the still-open
- * request body. PostgreSQL only: the target types come from the analyzer and
- * COPY is the only sink that takes a raw stream. Other databases keep using
- * the "CSV (auto-detect)" processor in the data grid.
+ * request body. The sink is chosen by the connection's provider: postgres COPY
+ * or clickhouse streaming insert — both take the raw stream with no temp copy.
+ * Other databases keep using the "CSV (auto-detect)" processor in the data grid.
  */
 final class DmpCsvStreamImport {
 
     private DmpCsvStreamImport() {
+    }
+
+    static DmpCsvImportTarget targetFor(String providerId) throws DBWebException {
+        return switch (providerId) {
+            case DmpCsvPostgresTarget.PROVIDER_ID -> new DmpCsvPostgresTarget();
+            case DmpCsvClickHouseTarget.PROVIDER_ID -> new DmpCsvClickHouseTarget();
+            default -> throw new DBWebException(
+                "Streamed CSV import is supported only for PostgreSQL and ClickHouse connections."
+                    + " For other databases use the 'CSV (auto-detect)' processor in the data grid.");
+        };
+    }
+
+    /** Default CREATE TABLE template shown in the dialog (by upload 'provider' param). */
+    static String defaultDdlTemplate(String providerId) {
+        return DmpCsvClickHouseTarget.PROVIDER_ID.equals(providerId)
+            ? DmpCsvClickHouseTarget.DEFAULT_DDL_TEMPLATE
+            : DmpCsvPostgresTarget.DEFAULT_DDL_TEMPLATE;
     }
 
     static String run(
@@ -49,20 +66,23 @@ final class DmpCsvStreamImport {
             .getWebConnectionInfo(decision.connectionId());
 
         String providerId = webConnectionInfo.getDataSourceContainer().getDriver().getProviderId();
-        if (!DmpCsvImportExecutor.POSTGRES_PROVIDER.equals(providerId)) {
-            throw new DBWebException(
-                "Streamed CSV import is supported only for PostgreSQL connections."
-                    + " For other databases use the 'CSV (auto-detect)' processor in the data grid.");
-        }
+        DmpCsvImportTarget target = targetFor(providerId);
 
         boolean newTable = !CommonUtils.isEmpty(decision.schemaNodePath());
         long rows;
         if (newTable) {
             DBSObjectContainer schema = resolveSchema(monitor, session, decision.schemaNodePath());
-            String ddl = DmpCsvImportExecutor.buildCreateTableDdl(schema, decision.tableName(), settings);
-            String tableRef = DmpCsvImportExecutor.tableRef(schema, decision.tableName());
-            String columnList = DmpCsvImportExecutor.columnList(settings);
-            rows = DmpCsvImportExecutor.copyIntoPostgres(monitor, schema, ddl, tableRef, columnList, settings, stream);
+            String template = CommonUtils.isEmpty(decision.ddlTemplate())
+                ? target.defaultDdlTemplate()
+                : decision.ddlTemplate();
+            String ddl = DmpCsvDdlTemplate.render(
+                template,
+                DBUtils.getObjectFullName(schema, DBPEvaluationContext.DDL),
+                decision.tableName(),
+                settings.getColumns(),
+                target::quoteIdent
+            );
+            rows = target.importNewTable(monitor, schema, decision.tableName(), ddl, settings, stream);
         } else {
             WebSQLProcessor processor = WebServiceBindingSQL.getSQLProcessor(webConnectionInfo);
             WebSQLContextInfo sqlContext = processor.getContext(decision.contextId());
@@ -77,11 +97,7 @@ final class DmpCsvStreamImport {
             if (!(dataContainer instanceof DBSDataManipulator)) {
                 throw new DBWebException("Target table is read-only");
             }
-            String tableRef = DBUtils.getObjectFullName(entity, DBPEvaluationContext.DML);
-            // the file usually carries only some of the table's columns, so COPY
-            // must name them explicitly (a positional COPY demands every column)
-            String columnList = DmpCsvImportExecutor.columnList(settings);
-            rows = DmpCsvImportExecutor.copyIntoPostgres(monitor, entity, null, tableRef, columnList, settings, stream);
+            rows = target.importExisting(monitor, entity, settings, stream);
         }
         return rows + " row(s) imported";
     }

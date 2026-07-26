@@ -23,28 +23,61 @@ import java.io.InputStream;
 import java.io.PushbackInputStream;
 import java.lang.reflect.Method;
 import java.sql.Connection;
-import java.util.Map;
 
 /**
- * Executes the import with the analyzer-produced (and user-edited) settings.
- * PostgreSQL: binary passthrough of the uploaded file into
+ * PostgreSQL sink: binary passthrough of the uploaded file into
  * COPY ... FROM STDIN WITH (FORMAT csv, ...), optionally after CREATE TABLE.
  * The stream comes straight from the upload request — no temp file.
  */
-public class DmpCsvImportExecutor {
+public class DmpCsvPostgresTarget implements DmpCsvImportTarget {
 
-    private static final Log log = Log.getLog(DmpCsvImportExecutor.class);
+    private static final Log log = Log.getLog(DmpCsvPostgresTarget.class);
 
-    public static final String POSTGRES_PROVIDER = "postgresql";
+    public static final String PROVIDER_ID = "postgresql";
 
-    private DmpCsvImportExecutor() {
+    static final String DEFAULT_DDL_TEMPLATE = "CREATE TABLE ${table_path} (\n${columns}\n)";
+
+    @Override
+    public String defaultDdlTemplate() {
+        return DEFAULT_DDL_TEMPLATE;
+    }
+
+    @Override
+    public String quoteIdent(String name) {
+        return '"' + name.replace("\"", "\"\"") + '"';
+    }
+
+    @Override
+    public long importExisting(
+        DBRProgressMonitor monitor,
+        DBSEntity entity,
+        DmpCsvImportSettings settings,
+        InputStream stream
+    ) throws Exception {
+        String tableRef = DBUtils.getObjectFullName(entity, DBPEvaluationContext.DML);
+        // the file usually carries only some of the table's columns, so COPY
+        // must name them explicitly (a positional COPY demands every column)
+        return copyIntoPostgres(monitor, entity, null, tableRef, columnList(settings), settings, stream);
+    }
+
+    @Override
+    public long importNewTable(
+        DBRProgressMonitor monitor,
+        DBSObjectContainer schema,
+        String tableName,
+        String createTableDdl,
+        DmpCsvImportSettings settings,
+        InputStream stream
+    ) throws Exception {
+        String tableRef = DBUtils.getObjectFullName(schema, DBPEvaluationContext.DML) + "." + quoteIdent(tableName);
+        return copyIntoPostgres(monitor, schema, createTableDdl, tableRef, columnList(settings), settings, stream);
     }
 
     /**
      * COPY into an existing entity or a freshly created table.
      * @return number of copied rows
      */
-    public static long copyIntoPostgres(
+    private long copyIntoPostgres(
         DBRProgressMonitor monitor,
         DBSObject target,
         String createTableDdl,
@@ -87,10 +120,14 @@ public class DmpCsvImportExecutor {
      * postgres has no utf-8-sig: drop the BOM prefix, feed the rest as UTF8.
      * Works on a non-seekable stream (the request socket).
      */
-    private static InputStream stripBomIfNeeded(InputStream stream, DmpCsvImportSettings settings) throws IOException {
+    static InputStream stripBomIfNeeded(InputStream stream, DmpCsvImportSettings settings) throws IOException {
         if (!settings.isUtf8Sig()) {
             return stream;
         }
+        return stripBom(stream);
+    }
+
+    static InputStream stripBom(InputStream stream) throws IOException {
         PushbackInputStream pushback = new PushbackInputStream(stream, 3);
         byte[] bom = new byte[3];
         int read = pushback.readNBytes(bom, 0, 3);
@@ -101,13 +138,13 @@ public class DmpCsvImportExecutor {
         return pushback;
     }
 
-    private static void executeSql(DBCSession session, String sql) throws DBException {
+    static void executeSql(DBCSession session, String sql) throws DBException {
         try (DBCStatement statement = session.prepareStatement(DBCStatementType.EXEC, sql, false, false, false)) {
             statement.executeStatement();
         }
     }
 
-    private static String buildCopySql(String tableRef, String columnList, DmpCsvImportSettings settings)
+    private String buildCopySql(String tableRef, String columnList, DmpCsvImportSettings settings)
         throws DBException {
         StringBuilder sql = new StringBuilder("COPY ").append(tableRef);
         if (columnList != null && !columnList.isEmpty()) {
@@ -152,36 +189,7 @@ public class DmpCsvImportExecutor {
         return (long) copyInMethod.invoke(copyManager, sql, stream);
     }
 
-    /**
-     * CREATE TABLE DDL from the settings columns map (types already carry
-     * null/not null as produced by the detectors).
-     */
-    public static String buildCreateTableDdl(DBSObjectContainer schema, String tableName, DmpCsvImportSettings settings)
-        throws DBException {
-        Map<String, String> columns = settings.getColumns();
-        if (columns.isEmpty()) {
-            throw new DBException("No columns detected/provided for the new table");
-        }
-        StringBuilder ddl = new StringBuilder("CREATE TABLE ")
-            .append(DBUtils.getObjectFullName(schema, DBPEvaluationContext.DDL))
-            .append(".").append(quoteIdent(tableName)).append(" (");
-        boolean first = true;
-        for (Map.Entry<String, String> column : columns.entrySet()) {
-            if (!first) {
-                ddl.append(",");
-            }
-            first = false;
-            ddl.append("\n    ").append(quoteIdent(column.getKey())).append(" ").append(column.getValue());
-        }
-        ddl.append("\n)");
-        return ddl.toString();
-    }
-
-    public static String tableRef(DBSObjectContainer schema, String tableName) throws DBException {
-        return DBUtils.getObjectFullName(schema, DBPEvaluationContext.DML) + "." + quoteIdent(tableName);
-    }
-
-    public static String columnList(DmpCsvImportSettings settings) {
+    private String columnList(DmpCsvImportSettings settings) {
         StringBuilder list = new StringBuilder();
         for (String column : settings.getColumns().keySet()) {
             if (list.length() > 0) {
@@ -192,12 +200,7 @@ public class DmpCsvImportExecutor {
         return list.toString();
     }
 
-    static String quoteIdent(String name) {
-        return '"' + name.replace("\"", "\"\"") + '"';
-    }
-
     static String quoteLiteral(String value) {
         return "'" + value.replace("'", "''") + "'";
     }
-
 }

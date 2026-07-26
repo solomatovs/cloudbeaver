@@ -4,9 +4,11 @@ extend type Mutation {
     `uploadId` comes from the first chunk of that request's response, `settings`
     is the analyzer model (python PgCopyWithModel field names) after the user's
     edits. Target is either an open result set (contextId + resultsId) or a new
-    table (schemaNodePath + tableName). PostgreSQL only — the file is streamed
-    from the still-open upload socket straight into COPY, without any temporary
-    copy on disk or in memory.
+    table (schemaNodePath + tableName). PostgreSQL and ClickHouse — the file is
+    streamed from the still-open upload socket straight into COPY / a streaming
+    insert, without any temporary copy on disk or in memory. ddlTemplate is the
+    user-edited CREATE TABLE template for the new-table mode (empty = server
+    default); it is executed as-is after variable substitution.
     """
     dmpCsvImport(
         projectId: ID!,
@@ -16,6 +18,7 @@ extend type Mutation {
         contextId: ID,
         resultsId: ID,
         schemaNodePath: String,
-        tableName: String
+        tableName: String,
+        ddlTemplate: String
     ): AsyncTaskInfo!
 }
