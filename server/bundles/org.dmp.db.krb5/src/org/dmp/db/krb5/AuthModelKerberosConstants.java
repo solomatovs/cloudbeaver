@@ -32,6 +32,15 @@ public interface AuthModelKerberosConstants {
     String PARAM_KRB5_LOGIN_MODULE = "krb5.loginModule";
     String PARAM_SEND_USER_TO_DATABASE = "krb5.sendUserNameToDatabase";
     String PARAM_SEND_PASSWORD_TO_DATABASE = "krb5.sendPasswordToDatabase";
+    /**
+     * How the universal {@code krb5} model binds the connection's identity:
+     * {@code auth-subject} (driver picks credentials from the ambient Subject inside
+     * {@code Subject.doAs} — e.g. SAP HANA ngdbc, whose GSSUtils reads {@code Subject.current()}),
+     * {@code driver-managed}, or the default {@code global-jaas} for drivers that can only read
+     * the JVM-global JAAS configuration (e.g. MariaDB Connector/J, which unconditionally does
+     * {@code new LoginContext("Krb5ConnectorContext")} — verified by bytecode of 2.4.3 and 3.5.2).
+     */
+    String PARAM_KRB5_IDENTITY_BINDING = "krb5.identityBinding";
 
     String DEFAULT_LOGIN_MODULE_NAME = "Krb5ConnectorContext";
     /** Where a Linux Kerberos client keeps its configuration; also the default offered in the form. */

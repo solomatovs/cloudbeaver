@@ -228,6 +228,7 @@ public class AuthModelKerberos
             case AUTH_SUBJECT -> {
                 Subject subject = authenticateSubject(dataSource, credentials, ticketCacheFile, krb5User, realm);
                 credentials.setAuthSubject(subject);
+                discardTicketCache(ticketCacheFile);
             }
             case EXPLICIT_CREDENTIAL -> {
                 // The Subject is only scaffolding to extract the credential from; it is
@@ -235,11 +236,26 @@ public class AuthModelKerberos
                 // Driver.connect is neither needed nor wanted for these consumers.
                 Subject subject = authenticateSubject(dataSource, credentials, ticketCacheFile, krb5User, realm);
                 credentials.setInitiatorCredential(createInitiatorCredential(subject, krb5User));
+                discardTicketCache(ticketCacheFile);
             }
             case DRIVER_MANAGED -> {
                 // The TGT is in the per-connection ccache and the driver takes it from there
                 // via its own connection properties; nothing else to set up.
             }
+        }
+    }
+
+    /**
+     * Once the identity lives in a Subject or a GSSCredential, the on-disk ticket cache is dead
+     * weight: {@code Krb5LoginModule} has already loaded the TGT into the Subject and nothing
+     * re-reads the file. Deleting it immediately shrinks the window in which an
+     * arbitrary-file-read primitive inside the container could steal another user's ticket
+     * (scenario S4) from "until JVM exit" to seconds. GLOBAL_JAAS and DRIVER_MANAGED
+     * connections still need the file for their whole lifetime — those keep it.
+     */
+    private static void discardTicketCache(File ticketCacheFile) {
+        if (ticketCacheFile != null && !ticketCacheFile.delete()) {
+            log.debug("KRB5: could not delete ticket cache " + ticketCacheFile);
         }
     }
 
@@ -268,9 +284,33 @@ public class AuthModelKerberos
         return false;
     }
 
-    /** Default keeps the historical behaviour; models opt into a stronger binding. */
+    /**
+     * Driver-specific models override this outright; for the universal model a driver plugin can
+     * opt into a stronger binding declaratively via the {@code krb5.identityBinding} parameter
+     * (SAP HANA does — its driver reads the ambient Subject). The default stays GLOBAL_JAAS:
+     * an arbitrary driver cannot be assumed to take anything else.
+     */
     protected IdentityBinding getIdentityBinding(DBPDataSourceContainer dataSource) {
-        return isUseAuthSubject(dataSource) ? IdentityBinding.AUTH_SUBJECT : IdentityBinding.GLOBAL_JAAS;
+        if (isUseAuthSubject(dataSource)) {
+            return IdentityBinding.AUTH_SUBJECT;
+        }
+        String declared = CommonUtils.toString(dataSource.getDriver().getDriverParameter(PARAM_KRB5_IDENTITY_BINDING), null);
+        if (declared != null) {
+            switch (declared.trim().toLowerCase()) {
+                case "auth-subject":
+                    return IdentityBinding.AUTH_SUBJECT;
+                case "driver-managed":
+                    return IdentityBinding.DRIVER_MANAGED;
+                case "explicit-credential":
+                    return IdentityBinding.EXPLICIT_CREDENTIAL;
+                case "global-jaas":
+                    return IdentityBinding.GLOBAL_JAAS;
+                default:
+                    log.warn("KRB5: unknown " + PARAM_KRB5_IDENTITY_BINDING + " value '" + declared
+                        + "' on driver " + dataSource.getDriver().getId() + ", falling back to global-jaas");
+            }
+        }
+        return IdentityBinding.GLOBAL_JAAS;
     }
 
     /**
