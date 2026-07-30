@@ -1,7 +1,7 @@
 # итоговый образ из готового -dist: отдельным файлом, т.к. сборке нужен
 # --network none, а здесь apt-get требует сеть
 ARG RUNTIME_IMAGE=dmp/java:21
-ARG DIST_IMAGE
+ARG DIST_IMAGE=dmp/cloudbeaver:local-dist
 
 FROM ${DIST_IMAGE} AS dist
 
@@ -13,13 +13,22 @@ ARG CB_PATH=/opt/cloudbeaver
 ENV DBEAVER_UID=8978 \
     DBEAVER_GID=8978
 
-# fontconfig/locales — java рисует шрифты (отчеты, метаданные); curl — healthcheck
-RUN apt-get update                                                          \
-    && apt-get install -y --no-install-recommends fontconfig locales curl   \
-    && echo "en_US.UTF-8 UTF-8" >> /etc/locale.gen                          \
-    && locale-gen en_US.UTF-8                                               \
-    && apt-get clean                                                        \
-    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
+# fontconfig/locales — java рисует шрифты (отчеты, метаданные); curl — healthcheck.
+# Пакеты берём из папки зависимостей (их кладёт туда make deps); если её нет —
+# ставим из сети
+COPY deb/ /tmp/deb/
+RUN set -eux;                                                               \
+    if ls /tmp/deb/*.deb >/dev/null 2>&1; then                              \
+        dpkg -i /tmp/deb/*.deb;                                             \
+    else                                                                    \
+        apt-get update;                                                     \
+        apt-get install -y --no-install-recommends fontconfig locales curl; \
+        apt-get clean;                                                      \
+        rm -rf /var/lib/apt/lists/*;                                        \
+    fi;                                                                     \
+    rm -rf /tmp/deb /var/cache/apt/archives/*;                              \
+    echo "en_US.UTF-8 UTF-8" >> /etc/locale.gen;                            \
+    locale-gen en_US.UTF-8
 ENV LANG=en_US.UTF-8
 
 # тот же uid/gid, что у апстримового образа cloudbeaver-ce

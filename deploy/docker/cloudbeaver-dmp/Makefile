@@ -67,6 +67,13 @@ TEST_PORT           ?= 18978
 # флага нет — тогда не подставляем
 PROGRESS            ?= $(shell docker build --help 2>/dev/null | grep -q -- '--progress' && echo '--progress plain')
 
+# портативный релиз (make extract)
+RELEASE_NAME         = cloudbeaver-$(VERSION)
+RELEASE_IMAGE       ?= $(IMAGE):$(VERSION)
+OUT                 ?= $(ARTIFACTS)/build/$(RELEASE_NAME)
+INSTALL_DIR         ?= /opt/cloudbeaver
+DEPLOY_DIR          := $(BASE_DIR)/portable
+
 # папка с зависимостями сборки (make deps), своя на каждую версию: m2/ + yarn/cache/
 deps_dir             = $(ARTIFACTS)/deps/$(1)
 
@@ -87,7 +94,8 @@ help:
 	@echo "  make dist       собрать дистрибутив -> $(IMAGE):$(VERSION)-dist"
 	@echo "  make build      собрать итоговый образ из -dist"
 	@echo "  make test       поднять образ и опросить GraphQL (порт $(TEST_PORT))"
-	@echo "  make extract    выложить дистрибутив на диск -> artifacts/build/$(VERSION)"
+	@echo "  make extract    портативная папка (продукт + java) -> $(OUT)"
+	@echo "                  OUT=<куда собрать>, INSTALL_DIR=<куда встанет на сервере>"
 	@echo "  make versions   какие версии зависимостей нужны исходникам (для DEPS_<версия>)"
 	@echo "  make clean      удалить тарболы исходников; deps-clean — папку зависимостей"
 	@echo ""
@@ -98,8 +106,9 @@ help:
 	@echo "           версии зависимостей выводятся из самих исходников"
 	@echo ""
 	@echo "  Другая версия: make all VERSION=<версия>. Пересборка с нуля: NO_CACHE=1."
-	@echo "  Nexus для закрытого контура: положить conf/maven-settings.xml и conf/yarnrc.yml"
-	@echo "  (рядом лежат .example). BuildKit не требуется — собирается и старым docker."
+	@echo "  Nexus нужен только шагу deps: положить conf/maven-settings.xml и"
+	@echo "  conf/yarnrc.yml (примеры рядом), они берутся как есть."
+	@echo "  BuildKit не требуется — собирается и старым docker."
 	@echo ""
 
 
@@ -121,6 +130,9 @@ debug:
 	$(info NO_CACHE       = $(NO_CACHE))
 	$(info MAVEN_ARGS     = $(MAVEN_ARGS))
 	$(info DEPS_DIR       = $(call deps_dir,$(VERSION)))
+	$(info OUT            = $(OUT))
+	$(info INSTALL_DIR    = $(INSTALL_DIR))
+	$(info RELEASE_IMAGE  = $(RELEASE_IMAGE))
 	$(info TEST_PORT      = $(TEST_PORT))
 	$(info IMAGE          = $(IMAGE):$(VERSION))
 	$(info DEPS($(VERSION)) = $(DEPS_$(VERSION)))
@@ -192,9 +204,11 @@ deps-%: sources-%
 	    --build-arg YARN_VERSION=$$6                                \
 	    --tag $$srcs                                                \
 	    $(PROGRESS) $(BUILD_CONTEXT)
+	# контекст маленький: из проекта нужны только nexus-конфиги
 	ctx=$$(mktemp -d)
 	cid=
 	trap 'rm -rf $$ctx; [ -z "$$cid" ] || docker rm -f $$cid >/dev/null 2>&1 || true' EXIT
+	cp -a $(BASE_DIR)/conf "$$ctx/conf"
 	docker build -f $(BASE_DIR)/Dockerfile.deps $(NO_CACHE_TEXT)     \
 	    --build-arg SRCS_IMAGE=$$srcs                               \
 	    --build-arg P2_DBEAVER_VERSION=$$5                          \
@@ -258,24 +272,54 @@ dist-%: sources-%
 	    $(PROGRESS) $(BUILD_CONTEXT)
 
 
-# выложить дистрибутив из -dist образа на диск, в artifacts/build/<версия>
+# портативная папка для запуска вне docker: продукт + java + библиотеки шрифтов
+# из образа, окружение и unit из portable/ с подставленными путями. Переносится
+# на сервер как есть, docker и системная java там не нужны
+#   make extract                                 -> artifacts/build/cloudbeaver-<версия>
+#   make extract INSTALL_DIR=/opt/cloudbeaver-26 -> пути в unit и env под этот каталог
+#   make extract OUT=/mnt/nfs/cloudbeaver        -> собрать сразу в другое место
+#   make extract RELEASE_IMAGE=dmp/cloudbeaver:26.1.3 -> взять готовый образ
 .PHONY: extract
-extract: extract-$(VERSION)
-
 .ONESHELL:
-extract-%: dist-%
-	@current=$(*)
+extract:
+	@docker image inspect $(RELEASE_IMAGE) >/dev/null 2>&1 || {                 \
+	    echo "нет образа $(RELEASE_IMAGE) — собери (make build) или укажи свой: make extract RELEASE_IMAGE=<образ>" >&2; \
+	    exit 1;                                                                 \
+	}
 	set -e
-	img='$(IMAGE):'"$$current"'-dist'
-	dst='$(ARTIFACTS)/build/'"$$current"
-	# временный контейнер из образа (без запуска), из него копируем дерево
-	cid=$$(docker create $$img)
-	trap 'docker rm -f $$cid >/dev/null 2>&1 || true' EXIT
-	rm -rf "$$dst"
-	mkdir -p "$$dst"
-	docker cp "$$cid:$(CB_PATH)/." "$$dst/"
-	echo "extracted $$img:$(CB_PATH) -> $$dst"
-	du -h --max-depth=1 "$$dst" || true
+	rm -rf "$(OUT)"
+	mkdir -p "$(OUT)"
+	echo ">>> собираю релиз из $(RELEASE_IMAGE)"
+	# раскладку делаем внутри контейнера и отдаём одним потоком tar: так
+	# сохраняются симлинки и права, и хватает одного docker run
+	docker run --rm --entrypoint bash $(RELEASE_IMAGE) -c '                     \
+	    set -e;                                                                 \
+	    mkdir -p /tmp/p/lib /tmp/p/fonts;                                       \
+	    cp -a $(CB_PATH)/. /tmp/p/;                                             \
+	    rm -rf /tmp/p/workspace;                                                \
+	    cp -a /usr/local/java /tmp/p/java;                                      \
+	    cp -a /usr/lib/*-linux-gnu/libfontconfig.so.* /tmp/p/lib/ || true;      \
+	    cp -a /usr/lib/*-linux-gnu/libfreetype.so.* /tmp/p/lib/ || true;        \
+	    cp -a /etc/fonts/. /tmp/p/fonts/ || true;                               \
+	    tar -C /tmp/p -cf - .'                                                  \
+	  | tar -x -C "$(OUT)"
+	echo ">>> окружение и unit под каталог $(INSTALL_DIR)"
+	for f in cloudbeaver.env cloudbeaver.service README.md; do
+	    sed -e 's|__INSTALL_DIR__|$(INSTALL_DIR)|g'                             \
+	        -e 's|__RELEASE_NAME__|$(RELEASE_NAME)|g'                           \
+	        -e 's|__IMAGE__|$(RELEASE_IMAGE)|g'                                 \
+	        "$(DEPLOY_DIR)/$$f" > "$(OUT)/$$f"
+	done
+	{
+	    echo "release: $(RELEASE_NAME)"
+	    echo "image:   $(RELEASE_IMAGE)"
+	    echo "digest:  $$(docker image inspect -f '{{.Id}}' $(RELEASE_IMAGE))"
+	    echo "install: $(INSTALL_DIR)"
+	} > "$(OUT)/RELEASE.txt"
+	echo ""
+	echo ">>> релиз готов: $(OUT)  ($$(du -sh "$(OUT)" | cut -f1))"
+	echo "    на сервер: tar -C $$(dirname "$(OUT)") -czf $(RELEASE_NAME).tar.gz $$(basename "$(OUT)")"
+	echo "    unit и env рассчитаны на каталог $(INSTALL_DIR)"
 
 
 # итоговый образ: рантайм + дистрибутив из -dist образа
@@ -290,11 +334,15 @@ build-%: dist-%
 	[ -n "$$prev" ] && $(MAKE) build-$$prev || true
 	set -e
 	set -- $(DEPS_$*)
-	# сеть здесь нужна (apt: fontconfig, locales, curl); контекст пустой —
-	# файлы проекта не участвуют, дистрибутив берётся из -dist образа
+	# дистрибутив берётся из -dist образа, в контекст идут только пакеты рантайма
+	# из папки зависимостей; если они там есть — сеть не нужна и здесь
 	ctx=$$(mktemp -d)
 	trap 'rm -rf $$ctx' EXIT
-	docker build -f $(BASE_DIR)/Dockerfile.runtime $(NO_CACHE_TEXT)   \
+	mkdir -p "$$ctx/deb"
+	cp -a "$(call deps_dir,$*)/deb/." "$$ctx/deb/" 2>/dev/null || true
+	net=''
+	ls "$$ctx"/deb/*.deb >/dev/null 2>&1 && net='--network none'
+	docker build -f $(BASE_DIR)/Dockerfile.runtime $(NO_CACHE_TEXT) $$net \
 	    --build-arg RUNTIME_IMAGE=$$1                               \
 	    --build-arg DIST_IMAGE=$(IMAGE):$$current-dist              \
 	    --tag $(IMAGE):$$current                                    \

@@ -1,0 +1,30 @@
+[Unit]
+Description=CloudBeaver (релиз __RELEASE_NAME__)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+
+# всё берётся из каталога релиза: java, jar-ы, драйверы, веб.
+# Ни docker, ни системная java на сервере не нужны
+EnvironmentFile=__INSTALL_DIR__/cloudbeaver.env
+WorkingDirectory=__INSTALL_DIR__
+
+# каталог рабочих данных передаём серверу явно: -data
+ExecStartPre=/bin/mkdir -p ${CLOUDBEAVER_WORKSPACE}/GlobalConfiguration/.dbeaver
+# начальные подключения — только если их там ещё нет (cp -n не перезатирает)
+ExecStartPre=/bin/cp -n __INSTALL_DIR__/conf/initial-data-sources.conf ${CLOUDBEAVER_WORKSPACE}/GlobalConfiguration/.dbeaver/data-sources.json
+ExecStart=__INSTALL_DIR__/run-cloudbeaver-server.sh -data ${CLOUDBEAVER_WORKSPACE}
+
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+# CLOUDBEAVER_WORKSPACE должен быть доступен на запись тому, под кем идёт служба
+# (или добавить StateDirectory=cloudbeaver, если каталог — /var/lib/cloudbeaver)
+# User=cloudbeaver
+# Group=cloudbeaver
+
+[Install]
+WantedBy=multi-user.target

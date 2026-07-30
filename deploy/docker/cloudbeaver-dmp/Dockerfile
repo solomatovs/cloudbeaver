@@ -27,14 +27,6 @@ RUN printf '%s\n'                                   \
         > /etc/ld.so.conf.d/cloudbeaver-local.conf  \
     && ldconfig
 
-# nexus-конфиги, если подложены: maven-settings.xml — поверх запеченного в
-# dmp/java, yarnrc.yml — ниже, в webapp/.yarnrc.yml. Папка копируется целиком:
-# COPY по глобу с пустым результатом валит старый билдер
-COPY conf/ /tmp/conf/
-RUN if [ -f /tmp/conf/maven-settings.xml ]; then                                \
-        cp /tmp/conf/maven-settings.xml /usr/local/maven/conf/settings.xml;     \
-    fi
-
 # yarn 4 (berry) в webapp не вендорен, а corepack качал бы его из registry —
 # кладем скачанный заранее cjs и обертку в /usr/local/bin. Скрипты package.json
 # зовут yarn по имени; packageManager проверяет только corepack, а его здесь нет
@@ -72,13 +64,6 @@ RUN set -eux;                                                                   
         done;                                                                       \
     done;                                                                           \
     rm -rf /tmp/src
-
-# conf/yarnrc.yml дописывается в конец webapp/.yarnrc.yml (nexus вместо
-# registry.yarnpkg.com); yarn-плагины уже вендорены в webapp/.yarn/plugins
-RUN if [ -f /tmp/conf/yarnrc.yml ]; then                                        \
-        cat /tmp/conf/yarnrc.yml >> ${SRC}/cloudbeaver/webapp/.yarnrc.yml;      \
-    fi                                                                          \
-    && rm -rf /tmp/conf
 
 ENV MAVEN_OPTS="-Xmx6g" \
     YARN_ENABLE_GLOBAL_CACHE=true \

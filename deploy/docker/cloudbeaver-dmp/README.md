@@ -47,6 +47,24 @@ dbeaver и dbeaver-common с HEAD апстрима — здесь деревья
 * **runtime** — дистрибутив `/opt/cloudbeaver` поверх `dmp/java:21`, тот же
   uid/gid 8978 и entrypoint, что у апстримового `cloudbeaver-ce`.
 
+## Запуск без docker
+
+`make extract` собирает из готового образа портативный релиз
+`artifacts/build/cloudbeaver-<версия>`: продукт, java, библиотеки шрифтов,
+`cloudbeaver.env`, `cloudbeaver.service` и `RELEASE.txt` (образ и его digest).
+Папка переносится на сервер как есть — из системы нужен только glibc, ни docker,
+ни системная java не нужны. Служба запускает `run-cloudbeaver-server.sh`
+напрямую, всё окружение (включая PATH до встроенной java) — в `cloudbeaver.env`.
+
+Пути в env и юните проставляются под каталог установки, шаблоны — в `portable/`:
+
+```bash
+make extract                                      # -> artifacts/build/cloudbeaver-<версия>, пути под /opt/cloudbeaver
+make extract INSTALL_DIR=/opt/cloudbeaver-26.1.3  # пути под этот каталог
+make extract OUT=/mnt/nfs/cloudbeaver             # собрать сразу в другое место
+make extract RELEASE_IMAGE=dmp/cloudbeaver:26.1.3 # взять готовый образ
+```
+
 ## Использование
 
 ```bash
@@ -68,7 +86,8 @@ make versions VERSION=<версия>  # версии зависимостей и
 стадии `srcs`, складывает всё в `/export` и достаёт оттуда тем же способом, что
 `make extract` (`docker create` + `docker cp`), в `artifacts/deps/<версия>`:
 `m2/` — локальный репозиторий maven вместе с p2-кэшем tycho, `yarn/cache/` —
-глобальный кэш yarn.
+глобальный кэш yarn, `deb/` — пакеты, которые ставит рантайм-образ (fontconfig,
+curl и их зависимости).
 
 Сама сборка (`Dockerfile`, цель `dist`) берёт папку обычным
 `COPY artifacts/deps/<версия>/` из контекста и запускается с
@@ -80,26 +99,33 @@ make versions VERSION=<версия>  # версии зависимостей и
 папке. `apt-get` в сборочных стадиях не вызывается вовсе, пока в `patches/` нет
 `*.diff` (только для них нужен `patch`).
 
-Итоговый образ — отдельный `Dockerfile.runtime` поверх готового `-dist`: ему нужен
-`apt-get` (fontconfig, locales, curl), поэтому он идёт с сетью и не тянет за собой
-пересборку сборочных стадий (в buildkit сетевой режим входит в ключ кэша).
+Итоговый образ — отдельный `Dockerfile.runtime` поверх готового `-dist`: пакеты
+он ставит `dpkg -i` из `deps/<версия>/deb`, тоже с `--network none`, и не тянет за
+собой пересборку сборочных стадий (в buildkit сетевой режим входит в ключ кэша).
+Если папки `deb` нет — откатывается на `apt-get` и тогда требует сеть.
 
 Три Dockerfile'а — не украшение: классический билдер (без BuildKit) выполняет
 **все** стадии до `--target`, поэтому онлайновая стадия не может лежать в одном
 файле с офлайновой. BuildKit-специфика (`--build-context`, `--output`,
 `RUN --mount`, `RUN --network`) не используется нигде — собирается и старым docker.
 
-Папка переносится в закрытый контур как есть.
+Папка переносится в закрытый контур как есть: положить в `artifacts/deps/<версия>`
+и запускать `make all` — сеть не понадобится ни на одном шаге. Из внешнего нужны
+только базовые образы `dmp/java:21`, `dmp/nodejs`, `dmp/gcc` (их привезти
+`docker save`/`load` или собрать из astra-linux-based).
 
-## Закрытый контур
+## Nexus
 
-* `conf/maven-settings.xml` (см. `conf/maven-settings.xml.example`) — nexus
-  вместо maven central;
-* `conf/yarnrc.yml` (см. `conf/yarnrc.yml.example`) — nexus вместо npm registry;
-* p2-репозитории (`repo.dbeaver.net`, eclipse) tycho качает мимо maven-mirrors —
-  на шаге `make deps` их хосты должны быть доступны или отзеркалены с
-  переопределением URL:
-  `make deps MAVEN_ARGS='-Drepo.p2.dbeaver-ce.url=... -Declipse-repo-url=...'`.
+Нужен только шагу `make deps` — дальше сборка идёт из выкачанного, без сети.
+Файлы кладутся в `conf/` и используются как есть (примеры лежат рядом):
+
+* `conf/maven-settings.xml` — подменяет settings.xml в образе сборки;
+* `conf/yarnrc.yml` — становится домашним `~/.yarnrc.yml`; настройки проекта
+  (`webapp/.yarnrc.yml`) при этом остаются в силе, они приоритетнее.
+
+p2-репозитории (`repo.dbeaver.net`, eclipse) tycho качает мимо maven-mirrors: на
+шаге `make deps` их хосты должны быть доступны или отзеркалены с переопределением
+URL — `make deps MAVEN_ARGS='-Drepo.p2.dbeaver-ce.url=... -Declipse-repo-url=...'`.
 
 ## Патчи
 

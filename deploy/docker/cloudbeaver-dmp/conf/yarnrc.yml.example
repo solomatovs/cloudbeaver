@@ -1,23 +1,22 @@
-# ============================================================
-# yarn-конфиг для сборки webapp в закрытом контуре (Nexus).
-# Реальный файл — artifacts/yarnrc.yml, ДОПИСЫВАЕТСЯ в конец
-# webapp/.yarnrc.yml перед yarn install.
-# По умолчанию отсутствует — yarn ходит в registry.yarnpkg.com.
+# yarn-конфиг для сборки webapp в закрытом контуре (nexus).
 #
-# webapp собирается yarn 4 (berry): он НЕ читает npmrc, у него
-# свой формат конфига. Сам yarn (cjs) качается заранее в
-# artifacts/src — см. цель sources в Makefile; yarn-плагины
-# вендорены в исходниках (webapp/.yarn/plugins).
+# Скопировать в conf/yarnrc.yml и подставить свои значения: файл ДОПИСЫВАЕТСЯ
+# в конец webapp/.yarnrc.yml перед yarn install. По умолчанию его нет, и yarn
+# ходит в registry.yarnpkg.com.
 #
-# Для nexus раскомментируйте и подставьте свой адрес:
+# ВАЖНО: ключ начинается с начала строки. Отступ перед ключом ломает разбор —
+# yarn падает с "Parse error when loading .yarnrc.yml".
 #
-#   npmRegistryServer: "https://nexus.example.ru/repository/npm-group/"
-#   httpsCaFilePath: /etc/ssl/certs/ca-certificates.crt
-#   npmAlwaysAuth: true
-#   npmAuthIdent: "user:pass"
-#
-# Если nexus по http:
-#
-#   unsafeHttpWhitelist:
-#     - nexus.example.ru
-# ============================================================
+# webapp собирается yarn 4 (berry): он НЕ читает npmrc, у него свой формат
+# конфига. Сам yarn (cjs) качается заранее в artifacts/src — см. цель sources;
+# yarn-плагины вендорены в исходниках (webapp/.yarn/plugins).
+
+npmRegistryServer: "https://nexus.example.ru/repository/npm-group/"
+httpsCaFilePath: /etc/ssl/certs/ca-certificates.crt
+npmAlwaysAuth: true
+npmAuthIdent: "user:pass"
+
+# если nexus по http — раскомментировать (отступ у элементов списка нужен,
+# это часть значения):
+# unsafeHttpWhitelist:
+#   - nexus.example.ru

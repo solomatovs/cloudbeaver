@@ -1,9 +1,25 @@
-ARG SRCS_IMAGE
+ARG SRCS_IMAGE=dmp/cloudbeaver:local-srcs
 FROM ${SRCS_IMAGE}
 
 ARG SRC=/usr/src/dmp
 ARG P2_DBEAVER_VERSION
 ARG EXTRA_MAVEN_ARGS=
+
+# nexus нужен только здесь: сборка потом идёт из выкачанного, без сети.
+# Файлы берутся как есть — maven-settings.xml поверх запеченного в dmp/java,
+# yarnrc.yml домашним конфигом yarn (настройки webapp/.yarnrc.yml важнее и
+# остаются в силе). Копируется вся папка: пустой глоб валит старый билдер
+COPY conf/ /tmp/conf/
+RUN set -eux;                                                                       \
+    if [ -f /tmp/conf/maven-settings.xml ]; then                                    \
+        cp /tmp/conf/maven-settings.xml /usr/local/maven/conf/settings.xml;         \
+    fi;                                                                             \
+    if [ -f /tmp/conf/yarnrc.yml ]; then                                            \
+        cp /tmp/conf/yarnrc.yml /root/.yarnrc.yml;                                  \
+    fi;                                                                             \
+    rm -rf /tmp/conf;                                                               \
+    cd ${SRC}/cloudbeaver/webapp;                                                   \
+    echo "yarn registry: $(yarn config get npmRegistryServer)"
 
 WORKDIR ${SRC}/cloudbeaver/deploy
 RUN set -eux;                                                                       \
@@ -17,3 +33,16 @@ RUN set -eux;                                                                   
     mv /root/.m2/repository     /export/m2;                                         \
     mv /root/.yarn-global/cache /export/yarn/cache;                                 \
     du -sh /export/m2 /export/yarn/cache
+
+# пакеты для рантайм-образа (fontconfig, locales, curl) — тоже в папку, иначе
+# итоговый образ остался бы единственным местом, которому нужна сеть
+RUN set -eux;                                                                       \
+    rm -f /etc/apt/apt.conf.d/docker-clean;                                         \
+    apt-get update;                                                                 \
+    apt-get install -y --no-install-recommends --download-only                      \
+        -o APT::Keep-Downloaded-Packages=true                                       \
+        fontconfig locales curl;                                                    \
+    mkdir -p /export/deb;                                                           \
+    cp /var/cache/apt/archives/*.deb /export/deb/;                                  \
+    apt-get clean;                                                                  \
+    ls /export/deb
