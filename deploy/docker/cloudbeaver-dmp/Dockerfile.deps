@@ -1,0 +1,19 @@
+ARG SRCS_IMAGE
+FROM ${SRCS_IMAGE}
+
+ARG SRC=/usr/src/dmp
+ARG P2_DBEAVER_VERSION
+ARG EXTRA_MAVEN_ARGS=
+
+WORKDIR ${SRC}/cloudbeaver/deploy
+RUN set -eux;                                                                       \
+    export MAVEN_COMMON_OPTS="-Drepo.p2.dbeaver.version=${P2_DBEAVER_VERSION} ${EXTRA_MAVEN_ARGS}"; \
+    bash build-backend.sh
+
+RUN set -eux;                                                                       \
+    cd ${SRC}/cloudbeaver/webapp;                                                   \
+    yarn install --immutable;                                                       \
+    mkdir -p /export/yarn;                                                          \
+    mv /root/.m2/repository     /export/m2;                                         \
+    mv /root/.yarn-global/cache /export/yarn/cache;                                 \
+    du -sh /export/m2 /export/yarn/cache

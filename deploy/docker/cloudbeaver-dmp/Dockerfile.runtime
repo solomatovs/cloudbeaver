@@ -1,0 +1,36 @@
+# итоговый образ из готового -dist: отдельным файлом, т.к. сборке нужен
+# --network none, а здесь apt-get требует сеть
+ARG RUNTIME_IMAGE=dmp/java:21
+ARG DIST_IMAGE
+
+FROM ${DIST_IMAGE} AS dist
+
+FROM ${RUNTIME_IMAGE}
+
+ARG CB_PATH=/opt/cloudbeaver
+# именно ENV, не ARG: их читает launch-product.sh в рантайме (chown workspace
+# перед su на пользователя dbeaver), без них воркспейс остается root:root
+ENV DBEAVER_UID=8978 \
+    DBEAVER_GID=8978
+
+# fontconfig/locales — java рисует шрифты (отчеты, метаданные); curl — healthcheck
+RUN apt-get update                                                          \
+    && apt-get install -y --no-install-recommends fontconfig locales curl   \
+    && echo "en_US.UTF-8 UTF-8" >> /etc/locale.gen                          \
+    && locale-gen en_US.UTF-8                                               \
+    && apt-get clean                                                        \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
+ENV LANG=en_US.UTF-8
+
+# тот же uid/gid, что у апстримового образа cloudbeaver-ce
+RUN groupadd -g ${DBEAVER_GID} dbeaver \
+    && useradd -u ${DBEAVER_UID} -g ${DBEAVER_GID} -m -s /bin/bash dbeaver
+
+COPY --from=dist ${CB_PATH} ${CB_PATH}
+RUN find ${CB_PATH} -type d -exec chmod 775 {} +    \
+    && chmod +x ${CB_PATH}/*.sh
+
+EXPOSE 8978
+WORKDIR ${CB_PATH}
+
+ENTRYPOINT [ "./launch-product.sh" ]

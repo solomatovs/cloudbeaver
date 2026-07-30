@@ -1,4 +1,3 @@
-# гигабайты, которые незачем гонять в buildkit: deps подключается отдельным
-# контекстом (--build-context deps=...), build — результат make extract
-artifacts/deps/
+# artifacts/deps НЕ исключается: оттуда builder копирует зависимости.
+# build — результат make extract, в контексте не нужен
 artifacts/build/

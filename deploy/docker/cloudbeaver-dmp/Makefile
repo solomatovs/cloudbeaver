@@ -8,10 +8,7 @@ CB_PATH             ?= /opt/cloudbeaver
 
 .DEFAULT_GOAL := help
 
-# откуда исходники:
-#   tag   — тарболы форков с GitHub по тегу $(TAG_PREFIX)<версия>, цепочка версий
-#   local — текущие рабочие деревья $(CODE_ROOT), одна версия local (dev-цикл
-#           «правка кода -> собрать -> проверить», без пуша и тегов)
+# tag — исходники по тегу с GitHub (релиз), local — из рабочих деревьев (dev)
 SOURCE              ?= tag
 
 # форки на GitHub; исходники качаются по тегу $(TAG_PREFIX)<версия>, напр. dmp-26.1.3.
@@ -38,16 +35,15 @@ GCC_IMAGE           ?= dmp/gcc:12.4.0-dist
 # дополнительные аргументы maven для backend-сборки (попадут в MAVEN_COMMON_OPTS)
 MAVEN_ARGS          ?=
 
-# список версий, которые поддерживает сборщик
-VERSION_CHAIN       ?= 26.1.3
+# версии, которые поддерживает сборщик (SOURCE=tag)
+TAG_VERSIONS        ?= 26.1.3
+VERSION_CHAIN       ?= $(TAG_VERSIONS)
 
-# зависимости для сборки разных версий
-# java_image:   jdk + maven (см. проект java), им собирается backend (tycho)
-# node_image:   -dist с node для сборки webapp
-# gcc_image:    libstdc++ для node — системная в базовом образе старее
-# p2_version:   -Drepo.p2.dbeaver.version, репозиторий repo.dbeaver.net/p2/ce/<версия>
-# yarn:         packageManager из webapp/package.json
-# узнать значения для новой версии: make versions VERSION=<версия>
+# что нужно каждой версии, пословно (значения для новой — make versions):
+#   runtime_image, build_image — образы рантайма и сборки (jdk + maven)
+#   node_image, gcc_image      — node для webapp и его libstdc++
+#   p2_version                 — repo.dbeaver.net/p2/ce/<версия> для tycho
+#   yarn                       — packageManager из webapp/package.json
 # версия            runtime_image    build_image      node_image       gcc_image        p2_version  yarn
 DEPS_26.1.3         := $(JAVA_IMAGE)    $(JAVA_IMAGE)    $(NODE_IMAGE)    $(GCC_IMAGE)     26.1.3      4.14.1
 
@@ -64,44 +60,46 @@ VERSION             ?= $(lastword $(VERSION_CHAIN))
 
 # базовое название для образа
 IMAGE               := dmp/cloudbeaver
-FIRST_VERSION       := $(firstword $(VERSION_CHAIN))
 NO_CACHE_TEXT       := $(if $(filter 1,$(NO_CACHE)),--no-cache,)
 TEST_PORT           ?= 18978
+
+# --progress есть только у buildkit; на старом docker с классическим билдером
+# флага нет — тогда не подставляем
+PROGRESS            ?= $(shell docker build --help 2>/dev/null | grep -q -- '--progress' && echo '--progress plain')
 
 # папка с зависимостями сборки (make deps), своя на каждую версию: m2/ + yarn/cache/
 deps_dir             = $(ARTIFACTS)/deps/$(1)
 
-# helper: поиск предыдущей версии в VERSION_CHAIN
+# предыдущая версия в цепочке (пусто, если текущая первая)
 prev_of = $(shell echo "$(VERSION_CHAIN)" | awk -v v='$(1)' '{for(i=1;i<=NF;i++){if($$i==v){print p;exit};p=$$i}}')
 
 
 .PHONY: help
 help:
-	@echo "make:"
-	@echo "  make deps           выкачать зависимости сборки (maven + yarn) в $(call deps_dir,$(VERSION))"
-	@echo "  make all            собрать всё"
-	@echo "  make sources        подготовить исходники ($(SOURCE)) вплоть до $(VERSION)"
-	@echo "  make dist           собрать цепочку -dist образов одну за другой до $(VERSION)"
-	@echo "  make extract        достать дистрибутив ($(CB_PATH)) из -dist образа в $(ARTIFACTS)/build/<версия>"
-	@echo "  make build          собрать образ $(IMAGE)"
-	@echo "  make test           проверить образ $(IMAGE): поднять server, дождаться HTTP, спросить GraphQL"
-	@echo "  make versions       показать версии зависимостей, которые требуют исходники (для переноса в DEPS)"
-	@echo "  make clean          удалить тарболы исходников; make deps-clean — папку зависимостей"
+	@echo "Сборка cloudbeaver $(VERSION) (SOURCE=$(SOURCE)) -> $(IMAGE):$(VERSION)"
 	@echo ""
-	@echo "  Исходники (SOURCE=$(SOURCE)):"
-	@echo "    SOURCE=tag    ТРИ форка ($(CB_FORK), $(DBEAVER_FORK), $(COMMON_FORK))"
-	@echo "                  с одним общим тегом $(TAG_PREFIX)<версия>: pom-ы связаны относительными"
-	@echo "                  путями, деревья раскладываются рядом (siblings). Цепочка: $(VERSION_CHAIN)"
-	@echo "                  Зависимости задаются пословно в DEPS_<версия>. make all VERSION=<версия>"
-	@echo "    SOURCE=local  текущие рабочие деревья $(CODE_ROOT)/{cloudbeaver,dbeaver,dbeaver-common}"
-	@echo "                  (git ls-files: tracked + untracked минус .gitignore), версия local,"
-	@echo "                  версии p2 и yarn выводятся из исходников. Цикл: правка кода -> make all"
+	@echo "  make deps       выкачать зависимости сборки -> artifacts/deps/$(VERSION)"
+	@echo "                  ЕДИНСТВЕННЫЙ шаг, которому нужна сеть"
+	@echo "  make all        sources + dist + build + test (уже без сети)"
 	@echo ""
-	@echo "  Сеть нужна только на make deps: он прогоняет сборку и складывает зависимости"
-	@echo "  в artifacts/deps/<версия>. Сама сборка идет из этой папки с отрезанной сетью"
-	@echo "  (--network=none): maven c -o и -Dmaven.repo.local, yarn с enableNetwork=0."
-	@echo "  Для закрытого контура кладутся artifacts/maven-settings.xml (nexus для maven"
-	@echo "  central) и artifacts/yarnrc.yml (nexus вместо npm registry)."
+	@echo "  по отдельности:"
+	@echo "  make sources    подготовить исходники в artifacts/src"
+	@echo "  make dist       собрать дистрибутив -> $(IMAGE):$(VERSION)-dist"
+	@echo "  make build      собрать итоговый образ из -dist"
+	@echo "  make test       поднять образ и опросить GraphQL (порт $(TEST_PORT))"
+	@echo "  make extract    выложить дистрибутив на диск -> artifacts/build/$(VERSION)"
+	@echo "  make versions   какие версии зависимостей нужны исходникам (для DEPS_<версия>)"
+	@echo "  make clean      удалить тарболы исходников; deps-clean — папку зависимостей"
+	@echo ""
+	@echo "  Откуда исходники — переменная SOURCE (сейчас $(SOURCE)):"
+	@echo "    tag    тарболы трёх форков с GitHub по тегу $(TAG_PREFIX)<версия>,"
+	@echo "           версии зависимостей — из таблицы DEPS_<версия>; есть: $(TAG_VERSIONS)"
+	@echo "    local  рабочие деревья $(CODE_ROOT), версия всегда local,"
+	@echo "           версии зависимостей выводятся из самих исходников"
+	@echo ""
+	@echo "  Другая версия: make all VERSION=<версия>. Пересборка с нуля: NO_CACHE=1."
+	@echo "  Nexus для закрытого контура: положить conf/maven-settings.xml и conf/yarnrc.yml"
+	@echo "  (рядом лежат .example). BuildKit не требуется — собирается и старым docker."
 	@echo ""
 
 
@@ -115,14 +113,12 @@ debug:
 	$(info CODE_ROOT      = $(CODE_ROOT))
 	$(info VERSION_CHAIN  = $(VERSION_CHAIN))
 	$(info VERSION        = $(VERSION))
-	$(info FIRST_VERSION  = $(FIRST_VERSION))
 	$(info CB_FORK        = $(CB_FORK))
 	$(info DBEAVER_FORK   = $(DBEAVER_FORK))
 	$(info COMMON_FORK    = $(COMMON_FORK))
 	$(info BASE_URL       = $(BASE_URL))
 	$(info TAG_PREFIX     = $(TAG_PREFIX))
 	$(info NO_CACHE       = $(NO_CACHE))
-	$(info NO_CACHE_TEXT  = $(NO_CACHE_TEXT))
 	$(info MAVEN_ARGS     = $(MAVEN_ARGS))
 	$(info DEPS_DIR       = $(call deps_dir,$(VERSION)))
 	$(info TEST_PORT      = $(TEST_PORT))
@@ -158,9 +154,9 @@ sources-%:
 else
 .ONESHELL:
 sources-%:
-	@current=$(*)
-	@prev='$(call prev_of,$*)'
-	# вызываем рекурсивно предыдущую версию
+	current=$(*)
+	prev='$(call prev_of,$*)'
+	# предыдущие версии цепочки готовим первыми
 	[ -n "$$prev" ] && $(MAKE) sources-$$prev || true
 	set -e
 	set -- $(DEPS_$*)
@@ -173,29 +169,43 @@ sources-%:
 endif
 
 
-# единственный шаг, которому нужна сеть: прогоняет сборку и складывает все
-# зависимости (локальный репозиторий maven с p2-кэшем tycho, кэш yarn) в
-# artifacts/deps/<версия>; дальше dist/build собираются из этой папки без сети
+# единственный шаг с сетью: прогоняет сборку и складывает её зависимости
+# (репозиторий maven вместе с p2-кэшем tycho и кэш yarn) в artifacts/deps/<версия>
 .PHONY: deps
 deps: deps-$(VERSION)
 
 .ONESHELL:
 deps-%: sources-%
+	@current=$(*)
 	set -e
 	set -- $(DEPS_$*)
+	srcs='$(IMAGE):'"$$current"'-srcs'
+	img='$(IMAGE):'"$$current"'-deps'
 	dst='$(call deps_dir,$*)'
-	mkdir -p "$$dst"
-	docker build -f Dockerfile $(NO_CACHE_TEXT) --target deps-export \
-	    --build-arg RUNTIME_IMAGE=$$1                               \
+	# стадия srcs — общая база для сборки и для выкачивания; она первая в
+	# Dockerfile, поэтому --target безопасен и для классического билдера
+	docker build -f Dockerfile $(NO_CACHE_TEXT) --target srcs        \
 	    --build-arg BUILD_IMAGE=$$2                                 \
 	    --build-arg NODE_IMAGE=$$3                                  \
 	    --build-arg GCC_IMAGE=$$4                                   \
-	    --build-arg CB_VERSION=$*                                   \
-	    --build-arg P2_DBEAVER_VERSION=$$5                          \
+	    --build-arg CB_VERSION=$$current                            \
 	    --build-arg YARN_VERSION=$$6                                \
+	    --tag $$srcs                                                \
+	    $(PROGRESS) $(BUILD_CONTEXT)
+	ctx=$$(mktemp -d)
+	cid=
+	trap 'rm -rf $$ctx; [ -z "$$cid" ] || docker rm -f $$cid >/dev/null 2>&1 || true' EXIT
+	docker build -f $(BASE_DIR)/Dockerfile.deps $(NO_CACHE_TEXT)     \
+	    --build-arg SRCS_IMAGE=$$srcs                               \
+	    --build-arg P2_DBEAVER_VERSION=$$5                          \
 	    --build-arg EXTRA_MAVEN_ARGS="$(MAVEN_ARGS)"                \
-	    --output type=local,dest="$$dst"                            \
-	    --progress plain $(BUILD_CONTEXT)
+	    --tag $$img                                                 \
+	    $(PROGRESS) $$ctx
+	# /export из образа достаём так же, как extract — docker create + docker cp
+	cid=$$(docker create $$img)
+	rm -rf "$$dst"
+	mkdir -p "$$dst"
+	docker cp "$$cid:/export/." "$$dst/"
 	du -sh "$$dst/m2" "$$dst/yarn/cache"
 
 
@@ -204,8 +214,7 @@ deps-clean:
 	rm -rf "$(call deps_dir,$(VERSION))"
 
 
-# показывает версии зависимостей, которые требуют исходники указанной версии.
-# Числа отсюда переносятся руками в DEPS_<версия>
+# версии, которые требуют исходники (переносятся руками в DEPS_<версия>)
 .PHONY: versions
 versions: versions-$(VERSION)
 
@@ -219,10 +228,10 @@ versions-%:
 	echo "cloudbeaver $$current:"
 	echo "  product:  $$(tar -xzOf $$src --wildcards --no-wildcards-match-slash '*/server/product/web-server/CloudbeaverServer.product' | grep -oE 'version="[0-9]+\.[0-9]+\.[0-9]+' | head -1 | grep -oE '[0-9.]+')  -> p2_version в DEPS (repo.dbeaver.net/p2/ce/<версия> должен существовать)"
 	echo "  yarn:     $$(tar -xzOf $$src --wildcards --no-wildcards-match-slash '*/webapp/package.json' | sed -n 's/.*"packageManager": *"yarn@\([0-9.]*\)".*/\1/p')  -> yarn в DEPS"
-	echo "  java:     $$(tar -xzOf $$src --wildcards --no-wildcards-match-slash '*/.github/workflows/push-pr-devel.yml' 2>/dev/null | sed -n 's/.*java-version: *"\([0-9]*\)".*/\1/p' | head -1)  -> нужен образ dmp/java:<версия>"
+	echo "  java:     $$(tar -xzOf $$src --wildcards --no-wildcards-match-slash '*/.github/workflows/backend-build.yml' 2>/dev/null | sed -n 's/.*java-version: *"\([0-9]*\)".*/\1/p' | head -1)  -> нужен образ dmp/java:<версия>"
 
 
-# docker build --target dist - дистрибутив с скомпилированными исходниками (без установки в систему)
+# дистрибутив: собранный продукт в образе $(IMAGE):<версия>-dist, без сети
 .PHONY: dist
 dist: dist-$(VERSION)
 
@@ -230,14 +239,14 @@ dist: dist-$(VERSION)
 dist-%: sources-%
 	@current=$(*)
 	prev='$(call prev_of,$*)'
-	# рекурсивно собираем предыдущую версию
+	# предыдущие версии цепочки собираем первыми
 	[ -n "$$prev" ] && $(MAKE) dist-$$prev || true
 	set -e
 	set -- $(DEPS_$*)
 	deps='$(call deps_dir,$*)'
 	[ -d "$$deps/m2" ] || { echo "нет $$deps/m2 — сначала make deps VERSION=$$current"; exit 1; }
-	docker build -f Dockerfile $(NO_CACHE_TEXT) --target dist       \
-	    --build-arg RUNTIME_IMAGE=$$1                               \
+	docker build -f Dockerfile $(NO_CACHE_TEXT) --target dist        \
+	    --network none                                              \
 	    --build-arg BUILD_IMAGE=$$2                                 \
 	    --build-arg NODE_IMAGE=$$3                                  \
 	    --build-arg GCC_IMAGE=$$4                                   \
@@ -245,13 +254,11 @@ dist-%: sources-%
 	    --build-arg P2_DBEAVER_VERSION=$$5                          \
 	    --build-arg YARN_VERSION=$$6                                \
 	    --build-arg EXTRA_MAVEN_ARGS="$(MAVEN_ARGS)"                \
-	    --build-context deps="$$deps"                               \
 	    --tag $(IMAGE):$$current-dist                               \
-	    --progress plain $(BUILD_CONTEXT)
+	    $(PROGRESS) $(BUILD_CONTEXT)
 
 
-# извлечь скомпилированный дистрибутив (/opt/cloudbeaver) из -dist образа
-# в artifacts/build/<версия>
+# выложить дистрибутив из -dist образа на диск, в artifacts/build/<версия>
 .PHONY: extract
 extract: extract-$(VERSION)
 
@@ -261,7 +268,7 @@ extract-%: dist-%
 	set -e
 	img='$(IMAGE):'"$$current"'-dist'
 	dst='$(ARTIFACTS)/build/'"$$current"
-	# создаём временный контейнер из -dist образа (без запуска) и копируем из него дерево
+	# временный контейнер из образа (без запуска), из него копируем дерево
 	cid=$$(docker create $$img)
 	trap 'docker rm -f $$cid >/dev/null 2>&1 || true' EXIT
 	rm -rf "$$dst"
@@ -271,7 +278,7 @@ extract-%: dist-%
 	du -h --max-depth=1 "$$dst" || true
 
 
-# docker build - истоговый образ с установленным ПО (установка из дистрибутива)
+# итоговый образ: рантайм + дистрибутив из -dist образа
 .PHONY: build
 build: build-$(VERSION)
 
@@ -279,27 +286,22 @@ build: build-$(VERSION)
 build-%: dist-%
 	@current=$(*)
 	prev='$(call prev_of,$*)'
-	# рекурсивно собираем предыдущую версию
+	# предыдущие версии цепочки собираем первыми
 	[ -n "$$prev" ] && $(MAKE) build-$$prev || true
 	set -e
 	set -- $(DEPS_$*)
-	deps='$(call deps_dir,$*)'
-	docker build -f Dockerfile $(NO_CACHE_TEXT)                     \
+	# сеть здесь нужна (apt: fontconfig, locales, curl); контекст пустой —
+	# файлы проекта не участвуют, дистрибутив берётся из -dist образа
+	ctx=$$(mktemp -d)
+	trap 'rm -rf $$ctx' EXIT
+	docker build -f $(BASE_DIR)/Dockerfile.runtime $(NO_CACHE_TEXT)   \
 	    --build-arg RUNTIME_IMAGE=$$1                               \
-	    --build-arg BUILD_IMAGE=$$2                                 \
-	    --build-arg NODE_IMAGE=$$3                                  \
-	    --build-arg GCC_IMAGE=$$4                                   \
-	    --build-arg CB_VERSION=$$current                            \
-	    --build-arg P2_DBEAVER_VERSION=$$5                          \
-	    --build-arg YARN_VERSION=$$6                                \
-	    --build-arg EXTRA_MAVEN_ARGS="$(MAVEN_ARGS)"                \
-	    --build-context deps="$$deps"                               \
+	    --build-arg DIST_IMAGE=$(IMAGE):$$current-dist              \
 	    --tag $(IMAGE):$$current                                    \
-	    --progress plain $(BUILD_CONTEXT)
+	    $(PROGRESS) $$ctx
 
 
-# тестирование собранного образа: поднимаем server со стоковым конфигом,
-# ждем HTTP и спрашиваем GraphQL (serverConfig)
+# smoke-тест: поднять server со стоковым конфигом, дождаться HTTP, спросить GraphQL
 .PHONY: test
 test: test-$(VERSION)
 

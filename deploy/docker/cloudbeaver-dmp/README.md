@@ -64,27 +64,38 @@ make versions VERSION=<версия>  # версии зависимостей и
 
 ## Зависимости и сборка без сети
 
-Сеть нужна ровно одному шагу — `make deps`. Он прогоняет сборку (стадии
-`deps-download` → `deps-export`) и выкладывает наружу `artifacts/deps/<версия>`:
+Сеть нужна ровно одному шагу — `make deps`. Он собирает `Dockerfile.deps` поверх
+стадии `srcs`, складывает всё в `/export` и достаёт оттуда тем же способом, что
+`make extract` (`docker create` + `docker cp`), в `artifacts/deps/<версия>`:
 `m2/` — локальный репозиторий maven вместе с p2-кэшем tycho, `yarn/cache/` —
 глобальный кэш yarn.
 
-Сама сборка (`dist`/`build`) идёт из этой папки: она подкладывается отдельным
-контекстом (`--build-context deps=`), оба сборочных RUN выполняются с
-`--network=none`, maven получает `MAVEN_ARGS="-o -Dmaven.repo.local=/mnt/deps/m2"`
-(переменную окружения maven 3.9 применяет ко **всем** вызовам `mvn`, поэтому
-апстримовый `build-backend.sh` не правится), yarn — `YARN_ENABLE_NETWORK=0`.
-Одного `-o` мало: tycho всё равно ходит за `p2.index` — режет именно
-`--network=none`, метаданные берутся из tycho-кэша в папке.
+Сама сборка (`Dockerfile`, цель `dist`) берёт папку обычным
+`COPY artifacts/deps/<версия>/` из контекста и запускается с
+`docker build --network none`. maven при этом получает
+`MAVEN_ARGS="-o -Dmaven.repo.local=/deps/m2"` (переменную окружения maven 3.9
+применяет ко **всем** вызовам `mvn`, поэтому апстримовый `build-backend.sh` не
+правится), yarn — `YARN_ENABLE_NETWORK=0`. Одного `-o` мало: tycho всё равно ходит
+за `p2.index` — режет именно `--network none`, метаданные берутся из tycho-кэша в
+папке. `apt-get` в сборочных стадиях не вызывается вовсе, пока в `patches/` нет
+`*.diff` (только для них нужен `patch`).
 
-Папка переносится в закрытый контур как есть. Из сети остаётся только `apt-get`
-в стадиях `srcs`/`runtime` — это репозиторий базового образа `dmp/java`.
+Итоговый образ — отдельный `Dockerfile.runtime` поверх готового `-dist`: ему нужен
+`apt-get` (fontconfig, locales, curl), поэтому он идёт с сетью и не тянет за собой
+пересборку сборочных стадий (в buildkit сетевой режим входит в ключ кэша).
+
+Три Dockerfile'а — не украшение: классический билдер (без BuildKit) выполняет
+**все** стадии до `--target`, поэтому онлайновая стадия не может лежать в одном
+файле с офлайновой. BuildKit-специфика (`--build-context`, `--output`,
+`RUN --mount`, `RUN --network`) не используется нигде — собирается и старым docker.
+
+Папка переносится в закрытый контур как есть.
 
 ## Закрытый контур
 
-* `artifacts/maven-settings.xml` (см. `maven-settings.xml.example`) — nexus
+* `conf/maven-settings.xml` (см. `conf/maven-settings.xml.example`) — nexus
   вместо maven central;
-* `artifacts/yarnrc.yml` (см. `yarnrc.yml.example`) — nexus вместо npm registry;
+* `conf/yarnrc.yml` (см. `conf/yarnrc.yml.example`) — nexus вместо npm registry;
 * p2-репозитории (`repo.dbeaver.net`, eclipse) tycho качает мимо maven-mirrors —
   на шаге `make deps` их хосты должны быть доступны или отзеркалены с
   переопределением URL:
