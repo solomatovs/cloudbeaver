@@ -13,9 +13,9 @@ ARG CB_PATH=/opt/cloudbeaver
 ENV DBEAVER_UID=8978 \
     DBEAVER_GID=8978
 
-# fontconfig/locales — java рисует шрифты (отчеты, метаданные); curl — healthcheck.
-# Пакеты берём из папки зависимостей (их кладёт туда make deps); если её нет —
-# ставим из сети
+# fontconfig/locales — java рисует шрифты (отчеты, метаданные); curl — для
+# проверок изнутри контейнера. Пакеты берём из папки зависимостей (их кладёт
+# туда make deps); если её нет — ставим из сети
 COPY deb/ /tmp/deb/
 RUN set -eux;                                                               \
     if ls /tmp/deb/*.deb >/dev/null 2>&1; then                              \

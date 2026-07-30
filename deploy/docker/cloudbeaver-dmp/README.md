@@ -51,12 +51,12 @@ dbeaver и dbeaver-common с HEAD апстрима — здесь деревья
 
 `make extract` собирает из готового образа портативный релиз
 `artifacts/build/cloudbeaver-<версия>`: продукт, java, библиотеки шрифтов,
-`cloudbeaver.env`, `cloudbeaver.service` и `RELEASE.txt` (образ и его digest).
+`cloudbeaver.env`, `cloudbeaver.service` и `IMAGE.txt` (образ и его digest).
 Папка переносится на сервер как есть — из системы нужен только glibc, ни docker,
 ни системная java не нужны. Служба запускает `run-cloudbeaver-server.sh`
 напрямую, всё окружение (включая PATH до встроенной java) — в `cloudbeaver.env`.
 
-Пути в env и юните проставляются под каталог установки, шаблоны — в `portable/`:
+Пути в env и юните проставляются под каталог установки, шаблоны — в `deploy/`:
 
 ```bash
 make extract                                      # -> artifacts/build/cloudbeaver-<версия>, пути под /opt/cloudbeaver

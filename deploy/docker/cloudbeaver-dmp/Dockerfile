@@ -13,7 +13,7 @@ FROM ${BUILD_IMAGE}     AS base
 FROM base AS srcs
 
 ARG CB_VERSION
-ARG YARN_VERSION=4.14.1
+ARG YARN_VERSION
 ARG SRC=/usr/src/dmp
 ARG NODE_PATH=/opt/nodejs
 ARG GCC_PATH=/opt/gcc

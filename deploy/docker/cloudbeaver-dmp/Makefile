@@ -2,11 +2,18 @@ BASE_DIR            ?= $(abspath .)
 ARTIFACTS           ?= $(BASE_DIR)/artifacts
 BUILD_CONTEXT       ?= $(BASE_DIR)
 
-# путь, по которому дистрибутив лежит внутри -dist образа (CB_PATH в Dockerfile)
+# путь, по которому дистрибутив лежит внутри образа (CB_PATH в Dockerfile)
 CB_PATH             ?= /opt/cloudbeaver
 
 
 .DEFAULT_GOAL := help
+
+# весь рецепт — один shell-скрипт. -e: любая упавшая команда валит цель,
+# -u: необъявленная переменная — ошибка, pipefail: ошибка в середине пайпа
+# не теряется за успешной последней командой
+.ONESHELL:
+SHELL       := /bin/bash
+.SHELLFLAGS := -eu -o pipefail -c
 
 # tag — исходники по тегу с GitHub (релиз), local — из рабочих деревьев (dev)
 SOURCE              ?= tag
@@ -67,12 +74,14 @@ TEST_PORT           ?= 18978
 # флага нет — тогда не подставляем
 PROGRESS            ?= $(shell docker build --help 2>/dev/null | grep -q -- '--progress' && echo '--progress plain')
 
-# портативный релиз (make extract)
-RELEASE_NAME         = cloudbeaver-$(VERSION)
-RELEASE_IMAGE       ?= $(IMAGE):$(VERSION)
+# портативный релиз (make extract). Образ задаётся явно, ничего не выводится
+# из версии сборки: make extract RELEASE_IMAGE=dmp/cloudbeaver:26.1.3
+RELEASE_IMAGE       ?=
+RELEASE_TAG          = $(lastword $(subst :, ,$(RELEASE_IMAGE)))
+RELEASE_NAME         = cloudbeaver-$(RELEASE_TAG)
 OUT                 ?= $(ARTIFACTS)/build/$(RELEASE_NAME)
 INSTALL_DIR         ?= /opt/cloudbeaver
-DEPLOY_DIR          := $(BASE_DIR)/portable
+DEPLOY_DIR          := $(BASE_DIR)/deploy
 
 # папка с зависимостями сборки (make deps), своя на каждую версию: m2/ + yarn/cache/
 deps_dir             = $(ARTIFACTS)/deps/$(1)
@@ -94,10 +103,12 @@ help:
 	@echo "  make dist       собрать дистрибутив -> $(IMAGE):$(VERSION)-dist"
 	@echo "  make build      собрать итоговый образ из -dist"
 	@echo "  make test       поднять образ и опросить GraphQL (порт $(TEST_PORT))"
-	@echo "  make extract    портативная папка (продукт + java) -> $(OUT)"
-	@echo "                  OUT=<куда собрать>, INSTALL_DIR=<куда встанет на сервере>"
+	@echo "  make extract    портативная папка (продукт + java) из указанного образа"
+	@echo "                  RELEASE_IMAGE=<образ> (обязателен), OUT=<куда собрать>,"
+	@echo "                  INSTALL_DIR=<куда встанет на сервере>"
 	@echo "  make versions   какие версии зависимостей нужны исходникам (для DEPS_<версия>)"
-	@echo "  make clean      удалить тарболы исходников; deps-clean — папку зависимостей"
+	@echo "  make clean      удалить тарболы исходников"
+	@echo "  make deps-clean удалить папку зависимостей и промежуточные образы"
 	@echo ""
 	@echo "  Откуда исходники — переменная SOURCE (сейчас $(SOURCE)):"
 	@echo "    tag    тарболы трёх форков с GitHub по тегу $(TAG_PREFIX)<версия>,"
@@ -149,9 +160,7 @@ ifeq ($(SOURCE),local)
 # не попадает, иначе yarn install --immutable падает на хэшах file:-зависимостей.
 # gzip -n + фиксированный mtime + sort — неизменное дерево дает побайтово тот же
 # тарбол, docker-кэш не сбрасывается
-.ONESHELL:
 sources-%:
-	set -e
 	set -- $(DEPS_$*)
 	mkdir -p $(ARTIFACTS)/src
 	echo "== tar локальных чекаутов из $(CODE_ROOT) (git ls-files) =="
@@ -164,13 +173,11 @@ sources-%:
 	[ -f "$(ARTIFACTS)/src/yarn-$$6.cjs" ] || curl -fL -o "$(ARTIFACTS)/src/yarn-$$6.cjs" "$(YARN_URL)/$$6/packages/yarnpkg-cli/bin/yarn.js"
 	ls -lh $(ARTIFACTS)/src/
 else
-.ONESHELL:
 sources-%:
 	current=$(*)
 	prev='$(call prev_of,$*)'
 	# предыдущие версии цепочки готовим первыми
 	[ -n "$$prev" ] && $(MAKE) sources-$$prev || true
-	set -e
 	set -- $(DEPS_$*)
 	yarn=$$6
 	mkdir -p $(ARTIFACTS)/src
@@ -186,17 +193,15 @@ endif
 .PHONY: deps
 deps: deps-$(VERSION)
 
-.ONESHELL:
 deps-%: sources-%
 	@current=$(*)
-	set -e
 	set -- $(DEPS_$*)
 	srcs='$(IMAGE):'"$$current"'-srcs'
 	img='$(IMAGE):'"$$current"'-deps'
 	dst='$(call deps_dir,$*)'
 	# стадия srcs — общая база для сборки и для выкачивания; она первая в
 	# Dockerfile, поэтому --target безопасен и для классического билдера
-	docker build -f Dockerfile $(NO_CACHE_TEXT) --target srcs        \
+	docker build -f Dockerfile $(NO_CACHE_TEXT) --target srcs       \
 	    --build-arg BUILD_IMAGE=$$2                                 \
 	    --build-arg NODE_IMAGE=$$3                                  \
 	    --build-arg GCC_IMAGE=$$4                                   \
@@ -209,7 +214,7 @@ deps-%: sources-%
 	cid=
 	trap 'rm -rf $$ctx; [ -z "$$cid" ] || docker rm -f $$cid >/dev/null 2>&1 || true' EXIT
 	cp -a $(BASE_DIR)/conf "$$ctx/conf"
-	docker build -f $(BASE_DIR)/Dockerfile.deps $(NO_CACHE_TEXT)     \
+	docker build -f $(BASE_DIR)/Dockerfile.deps $(NO_CACHE_TEXT)    \
 	    --build-arg SRCS_IMAGE=$$srcs                               \
 	    --build-arg P2_DBEAVER_VERSION=$$5                          \
 	    --build-arg EXTRA_MAVEN_ARGS="$(MAVEN_ARGS)"                \
@@ -226,16 +231,16 @@ deps-%: sources-%
 .PHONY: deps-clean
 deps-clean:
 	rm -rf "$(call deps_dir,$(VERSION))"
+	docker rmi -f $(IMAGE):$(VERSION)-deps $(IMAGE):$(VERSION)-srcs 2>/dev/null || true
 
 
 # версии, которые требуют исходники (переносятся руками в DEPS_<версия>)
 .PHONY: versions
 versions: versions-$(VERSION)
 
-.ONESHELL:
 versions-%:
 	@current=$(*)
-	set -e
+	[ "$(SOURCE)" = tag ] || { echo "make versions — для SOURCE=tag: читает тарбол по тегу" >&2; exit 1; }
 	mkdir -p $(ARTIFACTS)/src
 	src='$(ARTIFACTS)/src/cloudbeaver-'"$$current"'.tar.gz'
 	[ -f "$$src" ] || curl -fsL -o "$$src" "$(BASE_URL)/$(CB_FORK)/tar.gz/refs/tags/$(TAG_PREFIX)$$current"
@@ -249,13 +254,11 @@ versions-%:
 .PHONY: dist
 dist: dist-$(VERSION)
 
-.ONESHELL:
 dist-%: sources-%
 	@current=$(*)
 	prev='$(call prev_of,$*)'
 	# предыдущие версии цепочки собираем первыми
 	[ -n "$$prev" ] && $(MAKE) dist-$$prev || true
-	set -e
 	set -- $(DEPS_$*)
 	deps='$(call deps_dir,$*)'
 	[ -d "$$deps/m2" ] || { echo "нет $$deps/m2 — сначала make deps VERSION=$$current"; exit 1; }
@@ -272,21 +275,22 @@ dist-%: sources-%
 	    $(PROGRESS) $(BUILD_CONTEXT)
 
 
-# портативная папка для запуска вне docker: продукт + java + библиотеки шрифтов
-# из образа, окружение и unit из portable/ с подставленными путями. Переносится
+# портативный релиз для запуска вне docker: продукт + java + библиотеки шрифтов
+# из образа, окружение и unit из deploy/ с подставленными путями. Переносится
 # на сервер как есть, docker и системная java там не нужны
-#   make extract                                 -> artifacts/build/cloudbeaver-<версия>
-#   make extract INSTALL_DIR=/opt/cloudbeaver-26 -> пути в unit и env под этот каталог
-#   make extract OUT=/mnt/nfs/cloudbeaver        -> собрать сразу в другое место
-#   make extract RELEASE_IMAGE=dmp/cloudbeaver:26.1.3 -> взять готовый образ
+#   make extract RELEASE_IMAGE=dmp/cloudbeaver:26.1.3   -> artifacts/build/cloudbeaver-26.1.3
+#   ... INSTALL_DIR=/opt/cloudbeaver-26  -> пути в unit и env под этот каталог
+#   ... OUT=/mnt/nfs/cloudbeaver         -> собрать сразу в другое место
 .PHONY: extract
-.ONESHELL:
 extract:
-	@docker image inspect $(RELEASE_IMAGE) >/dev/null 2>&1 || {                 \
-	    echo "нет образа $(RELEASE_IMAGE) — собери (make build) или укажи свой: make extract RELEASE_IMAGE=<образ>" >&2; \
+	@[ -n "$(RELEASE_IMAGE)" ] || {                                             \
+	    echo "укажи образ: make extract RELEASE_IMAGE=$(IMAGE):<версия>" >&2;   \
 	    exit 1;                                                                 \
 	}
-	set -e
+	@docker image inspect $(RELEASE_IMAGE) >/dev/null 2>&1 || {                 \
+	    echo "нет образа $(RELEASE_IMAGE) — собери его (make build) или укажи другой" >&2; \
+	    exit 1;                                                                 \
+	}
 	rm -rf "$(OUT)"
 	mkdir -p "$(OUT)"
 	echo ">>> собираю релиз из $(RELEASE_IMAGE)"
@@ -296,7 +300,7 @@ extract:
 	    set -e;                                                                 \
 	    mkdir -p /tmp/p/lib /tmp/p/fonts;                                       \
 	    cp -a $(CB_PATH)/. /tmp/p/;                                             \
-	    rm -rf /tmp/p/workspace;                                                \
+	    rm -rf /tmp/p/workspace /tmp/p/launch-product.sh /tmp/p/*.bat;          \
 	    cp -a /usr/local/java /tmp/p/java;                                      \
 	    cp -a /usr/lib/*-linux-gnu/libfontconfig.so.* /tmp/p/lib/ || true;      \
 	    cp -a /usr/lib/*-linux-gnu/libfreetype.so.* /tmp/p/lib/ || true;        \
@@ -315,10 +319,12 @@ extract:
 	    echo "image:   $(RELEASE_IMAGE)"
 	    echo "digest:  $$(docker image inspect -f '{{.Id}}' $(RELEASE_IMAGE))"
 	    echo "install: $(INSTALL_DIR)"
-	} > "$(OUT)/RELEASE.txt"
+	} > "$(OUT)/IMAGE.txt"
 	echo ""
 	echo ">>> релиз готов: $(OUT)  ($$(du -sh "$(OUT)" | cut -f1))"
-	echo "    на сервер: tar -C $$(dirname "$(OUT)") -czf $(RELEASE_NAME).tar.gz $$(basename "$(OUT)")"
+	echo "    1) проверить $(OUT)/cloudbeaver.env: порт, память, каталог данных"
+	echo "    2) на сервер: tar -C $$(dirname "$(OUT)") -czf $(RELEASE_NAME).tar.gz $$(basename "$(OUT)")"
+	echo "    3) поставить службу — см. README.md внутри релиза"
 	echo "    unit и env рассчитаны на каталог $(INSTALL_DIR)"
 
 
@@ -326,13 +332,11 @@ extract:
 .PHONY: build
 build: build-$(VERSION)
 
-.ONESHELL:
 build-%: dist-%
 	@current=$(*)
 	prev='$(call prev_of,$*)'
 	# предыдущие версии цепочки собираем первыми
 	[ -n "$$prev" ] && $(MAKE) build-$$prev || true
-	set -e
 	set -- $(DEPS_$*)
 	# дистрибутив берётся из -dist образа, в контекст идут только пакеты рантайма
 	# из папки зависимостей; если они там есть — сеть не нужна и здесь
@@ -341,7 +345,7 @@ build-%: dist-%
 	mkdir -p "$$ctx/deb"
 	cp -a "$(call deps_dir,$*)/deb/." "$$ctx/deb/" 2>/dev/null || true
 	net=''
-	ls "$$ctx"/deb/*.deb >/dev/null 2>&1 && net='--network none'
+	if ls "$$ctx"/deb/*.deb >/dev/null 2>&1; then net='--network none'; fi
 	docker build -f $(BASE_DIR)/Dockerfile.runtime $(NO_CACHE_TEXT) $$net \
 	    --build-arg RUNTIME_IMAGE=$$1                               \
 	    --build-arg DIST_IMAGE=$(IMAGE):$$current-dist              \
@@ -353,10 +357,8 @@ build-%: dist-%
 .PHONY: test
 test: test-$(VERSION)
 
-.ONESHELL:
 test-%: build-%
 	@current=$(*)
-	set -e
 	name="cb-test-$$current"
 	trap 'docker rm -f '"$$name"' >/dev/null 2>&1 || true' EXIT
 	docker rm -f "$$name" >/dev/null 2>&1 || true
@@ -375,10 +377,8 @@ test-%: build-%
 .PHONY: clean
 clean: clean-$(VERSION)
 
-.ONESHELL:
 clean-%:
 	@current=$(*)
-	set -e
 	rm -f "$(ARTIFACTS)/src/cloudbeaver-$$current.tar.gz"           \
 	      "$(ARTIFACTS)/src/dbeaver-$$current.tar.gz"               \
 	      "$(ARTIFACTS)/src/dbeaver-common-$$current.tar.gz"
