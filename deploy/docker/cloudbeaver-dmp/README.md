@@ -2,10 +2,25 @@
 
 Сборка форка CloudBeaver из исходников в стиле общей системы сборки
 astra-linux-based (`/app/docker/compose/astra-linux-based`): Makefile +
-многостадийный Dockerfile, исходники качаются заранее в `artifacts/src`
+многостадийный Dockerfile, исходники и зависимости качаются заранее в `artifacts/`
 (offline-подход), тулчейн — собственные базовые образы `dmp/*`.
 
 ## Откуда берутся исходники
+
+Два режима, переключаются переменной `SOURCE`:
+
+| `SOURCE` | исходники | версия |
+|----------|-----------|--------|
+| `tag` (по умолчанию) | тарболы форков с GitHub по тегу `dmp-<версия>` | цепочка `VERSION_CHAIN` |
+| `local` | текущие рабочие деревья `../../../../{cloudbeaver,dbeaver,dbeaver-common}` | всегда `local` |
+
+`SOURCE=local` — для цикла «правка кода → собрать → проверить», без пуша и
+тегов: список файлов даёт `git ls-files -co --exclude-standard` (то же, что
+отдал бы GitHub по тегу, плюс ещё не закоммиченные файлы; игнорируемый git'ом
+сборочный мусор не попадает, иначе `yarn install --immutable` падает на хэшах
+file:-зависимостей). Тарболы детерминированные (`gzip -n`, фиксированный mtime,
+sort) — если дерево не менялось, docker-кэш попадает. Версии p2 и yarn в этом
+режиме выводятся из самих исходников, руками не задаются.
 
 Продукт собирается из ТРЕХ деревьев, разложенных рядом (siblings) — pom-ы
 связаны относительными путями (`cloudbeaver/server -> ../../dbeaver ->
@@ -35,20 +50,35 @@ dbeaver и dbeaver-common с HEAD апстрима — здесь деревья
 ## Использование
 
 ```bash
-make help           # список целей и текущая цепочка
-make deps           # версии зависимостей из исходников (для переноса в DEPS)
-make all            # sources + dist + build + test
-make build          # только образ dmp/cloudbeaver:<версия>
+make help                       # список целей и текущий режим
+make deps                       # выкачать зависимости сборки -> artifacts/deps/<версия>
+make all                        # sources + dist + build + test
+make build                      # только образ dmp/cloudbeaver:<версия>
+make all SOURCE=local           # то же из локальных рабочих деревьев
+make versions VERSION=<версия>  # версии зависимостей из исходников (для DEPS)
 ```
 
-Исходники скачиваются только по тегу `dmp-<версия>`. Сборка из локальных
-рабочих деревьев (без GitHub, для цикла «правка → сборка → проверка») —
-соседний проект [`cloudbeaver-dmp-local`](../cloudbeaver-dmp-local/README.md),
-он переиспользует здешний Dockerfile.
-
 Новая версия: добавить `<версия>` в `VERSION_CHAIN`, завести строку
-`DEPS_<версия>` (подсказки — `make deps VERSION=<версия>`), протегировать все
+`DEPS_<версия>` (подсказки — `make versions VERSION=<версия>`), протегировать все
 три форка `dmp-<версия>`.
+
+## Зависимости и сборка без сети
+
+Сеть нужна ровно одному шагу — `make deps`. Он прогоняет сборку (стадии
+`deps-download` → `deps-export`) и выкладывает наружу `artifacts/deps/<версия>`:
+`m2/` — локальный репозиторий maven вместе с p2-кэшем tycho, `yarn/cache/` —
+глобальный кэш yarn.
+
+Сама сборка (`dist`/`build`) идёт из этой папки: она подкладывается отдельным
+контекстом (`--build-context deps=`), оба сборочных RUN выполняются с
+`--network=none`, maven получает `MAVEN_ARGS="-o -Dmaven.repo.local=/mnt/deps/m2"`
+(переменную окружения maven 3.9 применяет ко **всем** вызовам `mvn`, поэтому
+апстримовый `build-backend.sh` не правится), yarn — `YARN_ENABLE_NETWORK=0`.
+Одного `-o` мало: tycho всё равно ходит за `p2.index` — режет именно
+`--network=none`, метаданные берутся из tycho-кэша в папке.
+
+Папка переносится в закрытый контур как есть. Из сети остаётся только `apt-get`
+в стадиях `srcs`/`runtime` — это репозиторий базового образа `dmp/java`.
 
 ## Закрытый контур
 
@@ -56,8 +86,9 @@ make build          # только образ dmp/cloudbeaver:<версия>
   вместо maven central;
 * `artifacts/yarnrc.yml` (см. `yarnrc.yml.example`) — nexus вместо npm registry;
 * p2-репозитории (`repo.dbeaver.net`, eclipse) tycho качает мимо maven-mirrors —
-  их надо отзеркалить и переопределить URL:
-  `make build MAVEN_ARGS='-Drepo.p2.dbeaver-ce.url=... -Declipse-repo-url=...'`.
+  на шаге `make deps` их хосты должны быть доступны или отзеркалены с
+  переопределением URL:
+  `make deps MAVEN_ARGS='-Drepo.p2.dbeaver-ce.url=... -Declipse-repo-url=...'`.
 
 ## Патчи
 

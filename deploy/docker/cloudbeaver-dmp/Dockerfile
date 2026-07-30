@@ -4,16 +4,19 @@ ARG BUILD_IMAGE=dmp/java:21
 ARG NODE_IMAGE=dmp/nodejs:22.22.1-dist
 ARG GCC_IMAGE=dmp/gcc:12.4.0-dist
 
+# папка с зависимостями сборки: подменяется контекстом
+# (--build-context deps=artifacts/deps, наполняется через make deps)
+FROM scratch AS deps
+
 FROM ${NODE_IMAGE}      AS node
 FROM ${GCC_IMAGE}       AS gcc
 FROM ${BUILD_IMAGE}     AS base
-FROM base AS builder
+
+# srcs: тулчейн и разложенные исходники — общее для обеих стадий (deps и builder)
+FROM base AS srcs
 
 ARG CB_VERSION
-ARG P2_DBEAVER_VERSION
 ARG YARN_VERSION=4.14.1
-ARG EXTRA_MAVEN_ARGS=
-ARG CB_PATH=/opt/cloudbeaver
 ARG SRC=/usr/src/dmp
 ARG NODE_PATH=/opt/nodejs
 ARG GCC_PATH=/opt/gcc
@@ -71,28 +74,65 @@ RUN set -eux;                                                                   
     done;                                                                           \
     rm -rf /tmp/src
 
-# backend: апстримовый deploy/build-backend.sh как есть — git clone внутри него
-# скипается (деревья dbeaver/dbeaver-common уже разложены). Кэш maven — в
-# buildkit cache mount, чтобы пересборка не тянула зависимости заново
-ENV MAVEN_OPTS="-Xmx6g"
+# artifacts/yarnrc.yml дописывается в конец webapp/.yarnrc.yml (nexus вместо
+# registry.yarnpkg.com); yarn-плагины уже вендорены в webapp/.yarn/plugins
+COPY artifacts/yarnrc.yml* /tmp/yarnrc/
+RUN if [ -f /tmp/yarnrc/yarnrc.yml ]; then                                      \
+        cat /tmp/yarnrc/yarnrc.yml >> ${SRC}/cloudbeaver/webapp/.yarnrc.yml;    \
+    fi                                                                          \
+    && rm -rf /tmp/yarnrc
+
+ENV MAVEN_OPTS="-Xmx6g" \
+    YARN_ENABLE_GLOBAL_CACHE=true \
+    YARN_GLOBAL_FOLDER=/root/.yarn-global
+
+
+# deps-export: единственная стадия, которой нужна сеть. Сборка прогоняется
+# целиком, чтобы наполнить локальный репозиторий maven (с p2-кэшем tycho) и кэш
+# yarn, и они отдаются наружу в папку на хосте — make deps
+FROM srcs AS deps-download
+ARG SRC=/usr/src/dmp
+ARG P2_DBEAVER_VERSION
+ARG EXTRA_MAVEN_ARGS=
 WORKDIR ${SRC}/cloudbeaver/deploy
-RUN --mount=type=cache,id=cbdmp-m2,target=/root/.m2/repository                     \
-    set -eux;                                                                       \
+RUN set -eux;                                                                       \
     export MAVEN_COMMON_OPTS="-Drepo.p2.dbeaver.version=${P2_DBEAVER_VERSION} ${EXTRA_MAVEN_ARGS}"; \
+    bash build-backend.sh
+RUN set -eux;                                                                       \
+    cd ${SRC}/cloudbeaver/webapp;                                                   \
+    yarn install --immutable
+
+FROM scratch AS deps-export
+COPY --from=deps-download /root/.m2/repository/    /m2/
+COPY --from=deps-download /root/.yarn-global/cache/ /yarn/cache/
+
+
+# builder: сборка из подложенной папки зависимостей. Сеть отрезана самим docker
+# (--network=none), maven вдобавок запускается с -o и локальным репозиторием из
+# /mnt/deps: MAVEN_ARGS переменной окружения maven 3.9 подставляет во все вызовы
+# mvn, поэтому апстримовый build-backend.sh (git clone внутри скипается, деревья
+# уже разложены) править не нужно
+FROM srcs AS builder
+ARG SRC=/usr/src/dmp
+ARG CB_PATH=/opt/cloudbeaver
+ARG P2_DBEAVER_VERSION
+ARG EXTRA_MAVEN_ARGS=
+WORKDIR ${SRC}/cloudbeaver/deploy
+RUN --network=none                                                                  \
+    --mount=type=bind,from=deps,target=/mnt/deps,rw                                 \
+    set -eux;                                                                       \
+    [ -d /mnt/deps/m2 ] || { echo "нет зависимостей сборки — сначала make deps" >&2; exit 1; }; \
+    export MAVEN_COMMON_OPTS="-Drepo.p2.dbeaver.version=${P2_DBEAVER_VERSION} ${EXTRA_MAVEN_ARGS}"; \
+    export MAVEN_ARGS="-o -Dmaven.repo.local=/mnt/deps/m2";                         \
     bash build-backend.sh
 
 # frontend: те же шаги, что deploy/build-frontend.sh, минус yarn test (тесты —
-# забота CI, не сборки образа). artifacts/yarnrc.yml дописывается в конец
-# webapp/.yarnrc.yml (nexus вместо registry.yarnpkg.com); yarn-плагины уже
-# вендорены в webapp/.yarn/plugins
-ENV YARN_ENABLE_GLOBAL_CACHE=true \
-    YARN_GLOBAL_FOLDER=/root/.yarn-global
-COPY artifacts/yarnrc.yml* /tmp/yarnrc/
-RUN --mount=type=cache,id=cbdmp-yarn,target=/root/.yarn-global/cache               \
+# забота CI, не сборки образа)
+RUN --network=none                                                                  \
+    --mount=type=bind,from=deps,target=/mnt/deps,rw                                 \
     set -eux;                                                                       \
     cd ${SRC}/cloudbeaver/webapp;                                                   \
-    if [ -f /tmp/yarnrc/yarnrc.yml ]; then cat /tmp/yarnrc/yarnrc.yml >> .yarnrc.yml; fi; \
-    rm -rf /tmp/yarnrc;                                                             \
+    export YARN_GLOBAL_FOLDER=/mnt/deps/yarn YARN_ENABLE_NETWORK=0;                 \
     yarn install --immutable;                                                       \
     cd packages/product-default;                                                    \
     yarn run bundle;                                                                \

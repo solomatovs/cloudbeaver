@@ -1,0 +1,4 @@
+# гигабайты, которые незачем гонять в buildkit: deps подключается отдельным
+# контекстом (--build-context deps=...), build — результат make extract
+artifacts/deps/
+artifacts/build/
