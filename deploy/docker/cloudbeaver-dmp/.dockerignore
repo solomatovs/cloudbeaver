@@ -1,3 +1,6 @@
-# artifacts/deps НЕ исключается: оттуда builder копирует зависимости.
-# build — результат make extract, в контексте не нужен
+# контекст сборки — сам каталог сборщика; в docker идут только нужные файлы.
+# artifacts/src и artifacts/deps не исключаются — это и есть входные данные.
+# build (результат make extract) и старый ctx в контексте не нужны.
 artifacts/build/
+artifacts/ctx/
+.git/
