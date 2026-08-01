@@ -180,9 +180,8 @@ extract:
 	docker cp "$$cid:/app/cloudbeaver/$(RELEASE_TAG)/." "$(OUT)/"
 	docker rm $$cid >/dev/null
 	export APP_PATH="/app/cloudbeaver/$(RELEASE_TAG)" RELEASE_NAME="$(RELEASE_NAME)" IMAGE="$(RELEASE_IMAGE)"
-	for f in cloudbeaver.service README.md; do
-	    envsubst '$${APP_PATH}:$${RELEASE_NAME}:$${IMAGE}' < "$(BASE_DIR)/conf/$$f" > "$(OUT)/$$f"
-	done
+	envsubst '$${APP_PATH}:$${RELEASE_NAME}:$${IMAGE}' < "$(BASE_DIR)/conf/cloudbeaver.service" > "$(OUT)/cloudbeaver.service"
+	[ -f "$(BASE_DIR)/conf/README.md" ] && envsubst '$${APP_PATH}:$${RELEASE_NAME}:$${IMAGE}' < "$(BASE_DIR)/conf/README.md" > "$(OUT)/README.md" || true
 	echo ">>> : $(OUT)"
 
 .PHONY: clean

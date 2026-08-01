@@ -91,8 +91,10 @@ RUN set -eu             \
     && groupadd -g ${DBEAVER_GID} dbeaver                                   \
     && useradd -u ${DBEAVER_UID} -g ${DBEAVER_GID} -m -s /bin/bash dbeaver  \
     && chmod +x ${APP_PATH}/cloudbeaver/*.sh                                \
-    && envsubst '${APP_PATH}' < ${APP_PATH}/etc/cloudbeaver.env.tpl > ${APP_PATH}/etc/cloudbeaver.env \
+    && export JAVA_HOME="${APP_PATH}/third/java"                            \
+    && envsubst '${APP_PATH}:${DBEAVER_UID}:${DBEAVER_GID}:${JAVA_HOME}:${PATH}' < ${APP_PATH}/etc/cloudbeaver.env.tpl > ${APP_PATH}/etc/cloudbeaver.env \
     && rm ${APP_PATH}/etc/cloudbeaver.env.tpl                               \
+    && mkdir -p ${APP_PATH}/data                                            \
     && find ${APP_PATH} -type d -exec chmod 775 {} +
 
 EXPOSE 8978

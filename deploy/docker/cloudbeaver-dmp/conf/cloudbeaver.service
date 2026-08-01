@@ -1,7 +1,3 @@
-# CloudBeaver portable service — шаблон, рендерится envsubst при make extract:
-#   envsubst '${APP_PATH}:${RELEASE_NAME}:${IMAGE}' < cloudbeaver.service
-# APP_PATH — каталог релиза, RELEASE_NAME — имя релиза.
-
 [Unit]
 Description=CloudBeaver (релиз $RELEASE_NAME)
 After=network-online.target
@@ -10,23 +6,19 @@ Wants=network-online.target
 [Service]
 Type=simple
 
-# окружение (пути, память, порт) целиком из env релиза
 EnvironmentFile=$APP_PATH/etc/cloudbeaver.env
-# run-cloudbeaver-server.sh ищет conf/ и server/ относительно текущего каталога
 WorkingDirectory=$APP_PATH/cloudbeaver
 
-# первый старт: инициализировать workspace из шаблонов продукта
-ExecStartPre=/bin/mkdir -p ${CLOUDBEAVER_WORKSPACE}/GlobalConfiguration/.dbeaver
-ExecStartPre=/bin/cp -n $APP_PATH/cloudbeaver/conf/initial-data-sources.conf ${CLOUDBEAVER_WORKSPACE}/GlobalConfiguration/.dbeaver/data-sources.json
-ExecStart=$APP_PATH/cloudbeaver/run-cloudbeaver-server.sh -data ${CLOUDBEAVER_WORKSPACE}
+ExecStartPre=/bin/mkdir -p $APP_PATH/data/GlobalConfiguration/.dbeaver
+ExecStartPre=/bin/cp -n $APP_PATH/cloudbeaver/conf/initial-data-sources.conf $APP_PATH/data/GlobalConfiguration/.dbeaver/data-sources.json
+ExecStart=$APP_PATH/cloudbeaver/run-cloudbeaver-server.sh -data $APP_PATH/data
 
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
 
-# запуск от непривилегированного пользователя (см. README.md релиза):
-# User=cloudbeaver
-# Group=cloudbeaver
+User=cloudbeaver
+Group=cloudbeaver
 
 [Install]
 WantedBy=multi-user.target
